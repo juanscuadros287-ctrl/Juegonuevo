@@ -94,8 +94,8 @@ export type BusinessEvent =
   | B<'fuelPriceChange', { fuelId: string; changePct: number }>
   // Fase 5
   | B<'climateOutlook', { enso: 'nino' | 'nina' | 'neutral' }>
-  | B<'worldEvent', { eventId: string; uid: number; countryCode?: string }>
-  | B<'worldEventEnded', { eventId: string; uid: number; countryCode?: string }>
+  | B<'worldEvent', { eventId: string; uid: number; countryCode?: string; /** Nombre del evento (events.yaml `nombre`). */ name?: string; eventSeverity?: import('../data/types').WorldEventSeverity; region?: import('../world/events').WorldEventRegion }>
+  | B<'worldEventEnded', { eventId: string; uid: number; countryCode?: string; name?: string }>
   // Fase 6
   | B<'employeeHired', { employeeId: string; countryCode: string }>
   | B<'hireRejected', { candidateId: string }>

@@ -13,6 +13,7 @@ eventos:
     efectos:
       combustibles: { fueloil: 1.8, gnl: 1.6, gas_natural: 1.3, carbon: 1.3 }
       demanda: 0.98
+    gravedad: grave
     texto: "Crisis petrolera: el petróleo y el gas se disparan; las térmicas y el spot suben."
     fuente: "IEA: Brent ×2–3 en 1973/1979; GNL asiático ×4 en 2022"
   - id: guerra_regional
@@ -97,6 +98,7 @@ eventos:
         costo_frac_capex: { min: 0.3, base: 0.6, max: 0.9, supuesto: "Costo de reposición de la parte dañada" }
       demanda: 0.97
       obras_paradas_dias: { min: 7, base: 20, max: 45, supuesto: "Limpieza y daños en obra" }
+    region: { radio_km: { min: 150, base: 250, max: 400, supuesto: "Radio de vientos dañinos (≥ 120 km/h) de un huracán de categoría 2–4: 100–250 km a cada lado de la trayectoria (NHC)" }, fuera: 0.1 }
     texto: "Huracán: daños en plantas y obras de la zona."
     fuente: "NOAA / NHC; frecuencia por país en power.yaml (riesgos.huracan)"
   - id: terremoto
@@ -113,6 +115,7 @@ eventos:
         dias: { min: 15, base: 60, max: 240, supuesto: "Inspección y reparación" }
         costo_frac_capex: { min: 0.2, base: 0.5, max: 0.8, supuesto: "Obras civiles y equipos" }
       obras_paradas_dias: { min: 7, base: 30, max: 60, supuesto: "Inspecciones estructurales" }
+    region: { radio_km: { min: 80, base: 180, max: 350, supuesto: "Zona de intensidad ≥ VII (USGS ShakeMap): ≈ 100 km en M7, ≈ 300 km en M8+ (Chile 2010)" }, fuera: 0.05 }
     texto: "Terremoto: daños estructurales en plantas y obras."
     fuente: "USGS; frecuencia por país en power.yaml (riesgos.sismo)"
   - id: inundacion
@@ -129,6 +132,7 @@ eventos:
         dias: { min: 10, base: 45, max: 150, supuesto: "Limpieza y reparación" }
         costo_frac_capex: { min: 0.2, base: 0.4, max: 0.7, supuesto: "Reposición" }
       obras_paradas_dias: { min: 7, base: 20, max: 45, supuesto: "Accesos cortados" }
+    region: { radio_km: { min: 50, base: 120, max: 250, supuesto: "Cuencas afectadas por crecidas regionales (orden de magnitud)" }, fuera: 0.1 }
     texto: "Inundaciones: daños en plantas cercanas a ríos y obras paradas."
     supuesto: "Frecuencia por país en power.yaml (riesgos.inundacion)"
   - id: sequia
@@ -140,6 +144,7 @@ eventos:
     duracion_meses: { min: 4, base: 8, max: 14, supuesto: "Sequías hidrológicas de una estación a un año" }
     efectos:
       hidrologia: 0.7
+    region: { radio_km: { min: 300, base: 500, max: 900, supuesto: "Sequías hidrológicas regionales (Panamá 2023, Colombia 2024): cubren varias cuencas; la hidrología del mercado baja en todo el país" }, fuera: 1 }
     texto: "Sequía severa: caen los caudales y la hidro; el spot sube en los países con mucha hidro."
     fuente: "Panamá 2023, Colombia 2024, Brasil 2021: caudales −25 a −40 %"
   - id: huelga_nacional
@@ -164,6 +169,7 @@ eventos:
     efectos:
       tipo_cambio: 0.25
       demanda: 0.98
+    gravedad: grave
     texto: "Crisis cambiaria: la moneda local se devalúa de golpe."
     supuesto: "Devaluaciones de 20–40 % (Brasil 2015 y 2020, Colombia 2015, Kenia 2023); se suman a los shocks del tipo de cambio de la Fase 4"
   - id: impuesto_carbono

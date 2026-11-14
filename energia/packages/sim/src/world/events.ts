@@ -2,7 +2,7 @@ import type { GameState } from '../core/state';
 import type { SimContext } from '../core/context';
 import type { SimEvent } from '../core/events';
 import { Rng, seedStream } from '../core/rng';
-import type { WorldEventDef, WorldEventEffects } from '../data/types';
+import type { WorldEventDef, WorldEventEffects, WorldEventSeverity } from '../data/types';
 import { drawDays, drawDist } from '../project/outcomes';
 import { postCash } from '../finance/company';
 import { actorView, syncActorView } from '../business/actor';
@@ -30,6 +30,58 @@ export interface ActiveWorldEvent {
   effects: WorldEventEffects;
   /** Resumen de daños (desastres): plantas afectadas y costo total (todas las empresas). */
   damage?: { plants: number; costUsd: number };
+  /** Zona afectada (desastres con `region` en events.yaml y grilla disponible). Sin ella afecta a todo el país. */
+  region?: WorldEventRegion;
+}
+
+/** Zona afectada por un desastre: centro, radio y país. */
+export interface WorldEventRegion { lat: number; lon: number; radiusKm: number; countryCode: string }
+
+const DEFAULT_SEVERITY: Record<WorldEventDef['tipo'], WorldEventSeverity> = {
+  desastre: 'grave', conflicto: 'grave', salud: 'grave', economico: 'moderado', social: 'moderado', regulatorio: 'leve', politico: 'leve', tecnologia: 'leve',
+};
+
+/** Gravedad de un evento del mundo: la de events.yaml (`gravedad`) o la por defecto de su tipo. Elecciones: leve. */
+export function worldEventSeverity(ctx: SimContext, defId: string, kind?: WorldEventDef['tipo']): WorldEventSeverity {
+  const def = ctx.data.world?.eventos.find((e) => e.id === defId);
+  return def?.gravedad ?? DEFAULT_SEVERITY[def?.tipo ?? kind ?? 'politico'] ?? 'leve';
+}
+
+/** Distancia de gran círculo (km). */
+export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = Math.PI / 180;
+  const a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** Multiplicador de la vulnerabilidad de un sitio: 1 dentro de la zona afectada (o sin zona), `fuera` afuera. */
+export function regionExposure(ctx: SimContext, e: Pick<ActiveWorldEvent, 'defId' | 'region'>, lat: number, lon: number): number {
+  if (!e.region) return 1;
+  if (distanceKm(e.region.lat, e.region.lon, lat, lon) <= e.region.radiusKm) return 1;
+  return ctx.data.world?.eventos.find((d) => d.id === e.defId)?.region?.fuera ?? 1;
+}
+
+/**
+ * Zona afectada: centro en una celda de tierra del país al azar (dentro de la `zona` del país si la tiene, p. ej. Texas),
+ * radio sorteado. Usa un flujo propio derivado de (semilla, uid) para no alterar el flujo `events`. Sin grilla: sin zona.
+ */
+function drawRegion(state: GameState, ctx: SimContext, def: WorldEventDef, iso: string, uid: number, forced?: Partial<WorldEventRegion>): WorldEventRegion | undefined {
+  if (!def.region) return undefined;
+  const rng = new Rng(seedStream(state.seed, `region:${uid}`));
+  const radiusKm = forced?.radiusKm ?? Math.max(20, Math.round(drawDist(rng, def.region.radio_km)));
+  if (forced?.lat !== undefined && forced?.lon !== undefined) return { lat: forced.lat, lon: forced.lon, radiusKm, countryCode: iso };
+  const g = ctx.grid;
+  if (!g) return undefined;
+  const z = ctx.data.countries[iso]?.zona;
+  let cells = g.cellsOfCountry(iso);
+  const center = (i: number) => ({ lat: 90 - (Math.floor(i / g.width) + 0.5) * g.res, lon: -180 + ((i % g.width) + 0.5) * g.res });
+  if (z) {
+    const inZone = cells.filter((i) => { const c = center(i); return c.lat >= z.lat_min && c.lat <= z.lat_max && c.lon >= z.lon_min && c.lon <= z.lon_max; });
+    if (inZone.length) cells = inZone;
+  }
+  if (!cells.length) return undefined;
+  const c = center(cells[Math.min(cells.length - 1, Math.floor(rng.next() * cells.length))]);
+  return { lat: Math.round(c.lat * 100) / 100, lon: Math.round(c.lon * 100) / 100, radiusKm, countryCode: iso };
 }
 
 export interface RegulationState {
@@ -149,7 +201,7 @@ export function worldMonthly(state: GameState, ctx: SimContext, year: number, mo
     if (state.tick >= e.endTick) {
       w.past.push(e);
       if (e.countries === null || e.countries.some((c) => mine.has(c))) {
-        events.push({ type: 'worldEventEnded', eventId: e.defId, uid: e.uid, countryCode: e.countries?.[0], severity: 'info', text: `Termina: ${e.name}${e.countries ? ` (${e.countries.map((c) => ctx.data.countries[c]?.nombre ?? c).join(', ')})` : ''}.` });
+        events.push({ type: 'worldEventEnded', eventId: e.defId, uid: e.uid, countryCode: e.countries?.[0], name: e.name, severity: 'info', text: `Termina: ${e.name}${e.countries ? ` (${e.countries.map((c) => ctx.data.countries[c]?.nombre ?? c).join(', ')})` : ''}.` });
       }
     } else still.push(e);
   }
@@ -187,16 +239,19 @@ export function worldMonthly(state: GameState, ctx: SimContext, year: number, mo
     const name = `Elecciones en ${ctx.data.countries[iso].nombre}`;
     const text = `${name}: gana un ${gov.nombre.toLowerCase()}, que ${gov.texto}`;
     w.past.push({ uid, defId: 'elecciones', name, kind: 'politico', countries: [iso], startTick: state.tick, endTick: state.tick, text, effects: { regulacion: gov.efectos } });
-    if (mine.has(iso)) events.push({ type: 'worldEvent', eventId: 'elecciones', uid, countryCode: iso, severity: 'info', text });
+    if (mine.has(iso)) events.push({ type: 'worldEvent', eventId: 'elecciones', uid, countryCode: iso, name, eventSeverity: 'leve', severity: 'info', text });
   }
 }
 
-function startEvent(state: GameState, ctx: SimContext, def: WorldEventDef, countries: string[] | null, rng: Rng, events: SimEvent[], mine: Set<string>) {
+function startEvent(state: GameState, ctx: SimContext, def: WorldEventDef, countries: string[] | null, rng: Rng, events: SimEvent[], mine: Set<string>, forcedRegion?: Partial<WorldEventRegion>) {
   const w = state.market.world!;
   const months = Math.max(1, Math.round(drawDist(rng, def.duracion_meses)));
+  const uid = w.nextUid++;
+  const region = countries?.length === 1 ? drawRegion(state, ctx, def, countries[0], uid, forcedRegion) : undefined;
   const e: ActiveWorldEvent = {
-    uid: w.nextUid++, defId: def.id, name: def.nombre, kind: def.tipo, countries, startTick: state.tick,
+    uid, defId: def.id, name: def.nombre, kind: def.tipo, countries, startTick: state.tick,
     endTick: state.tick + Math.round(months * 30.44), text: def.texto, effects: def.efectos,
+    ...(region ? { region } : {}),
   };
   const where = countries ? countries.map((c) => ctx.data.countries[c]?.nombre ?? c).join(', ') : '';
   const fx = def.efectos;
@@ -208,7 +263,7 @@ function startEvent(state: GameState, ctx: SimContext, def: WorldEventDef, count
   w.active.push(e);
   if (countries === null || countries.some((c) => mine.has(c))) {
     const dmg = e.damage && e.damage.plants > 0 ? ` ${e.damage.plants} planta(s) u obra(s) dañada(s) en el país (todas las empresas).` : '';
-    events.push({ type: 'worldEvent', eventId: def.id, uid: e.uid, countryCode: countries?.[0], severity: def.tipo === 'tecnologia' ? 'bueno' : def.tipo === 'regulatorio' ? 'info' : 'malo',
+    events.push({ type: 'worldEvent', eventId: def.id, uid: e.uid, countryCode: countries?.[0], name: def.nombre, eventSeverity: worldEventSeverity(ctx, def.id), ...(region ? { region } : {}), severity: def.tipo === 'tecnologia' ? 'bueno' : def.tipo === 'regulatorio' ? 'info' : 'malo',
       text: `${where ? `${where}: ` : ''}${def.texto}${months > 1 ? ` Duración estimada: ${months} meses.` : ''}${dmg}` });
   }
 }
@@ -239,7 +294,8 @@ function damageAll(state: GameState, ctx: SimContext, e: ActiveWorldEvent, rng: 
 function damageProject(state: GameState, ctx: SimContext, p: Project, e: ActiveWorldEvent, rng: Rng) {
   const fx = e.effects;
   let text = '', costUsd = 0, paidUsd = 0, days = 0, damaged = false;
-  if (p.construction && !p.operation && fx.obras_paradas_dias) {
+  const exposure = regionExposure(ctx, e, p.site.lat, p.site.lon);
+  if (p.construction && !p.operation && fx.obras_paradas_dias && exposure >= 1) {
     const d = drawDays(rng, fx.obras_paradas_dias);
     p.construction.stoppedDays += d;
     days += d;
@@ -247,7 +303,7 @@ function damageProject(state: GameState, ctx: SimContext, p: Project, e: ActiveW
   }
   const dm = fx.danos;
   if (dm) {
-    const v = dm.vulnerabilidad[p.techId] ?? dm.vulnerabilidad.otras ?? 0.1;
+    const v = (dm.vulnerabilidad[p.techId] ?? dm.vulnerabilidad.otras ?? 0.1) * exposure;
     if ((p.operation || p.construction) && rng.chance(v)) {
       damaged = true;
       const frac = Math.min(1, drawDist(rng, dm.fraccion));
@@ -338,11 +394,11 @@ export function insuranceMonthly(state: GameState, ctx: SimContext, p: Project) 
 }
 
 /** Fuerza un evento (pruebas y escenarios): mismo efecto que si saliera en el sorteo. */
-export function triggerWorldEvent(state: GameState, ctx: SimContext, eventId: string, countries: string[] | null, events: SimEvent[] = []): ActiveWorldEvent | undefined {
+export function triggerWorldEvent(state: GameState, ctx: SimContext, eventId: string, countries: string[] | null, events: SimEvent[] = [], opts: { region?: Partial<WorldEventRegion> } = {}): ActiveWorldEvent | undefined {
   ensureWorldEvents(state, ctx);
   const def = ctx.data.world?.eventos.find((e) => e.id === eventId);
   if (!def || !state.market.world) return undefined;
   const rng = new Rng(state.rng.events);
-  startEvent(state, ctx, def, def.alcance === 'global' ? null : countries, rng, events, playerCountries(state));
+  startEvent(state, ctx, def, def.alcance === 'global' ? null : countries, rng, events, playerCountries(state), opts.region);
   return state.market.world.active[state.market.world.active.length - 1];
 }

@@ -708,7 +708,13 @@ export interface WorldEventDef {
   duracion_meses: Dist;
   efectos: WorldEventEffects;
   texto: string;
+  /** Gravedad para la UI; por defecto según el tipo (`worldEventSeverity`). */
+  gravedad?: WorldEventSeverity;
+  /** Desastres: zona afectada (centro al azar dentro del país, radio en km); fuera de ella la vulnerabilidad × `fuera`. */
+  region?: { radio_km: Dist; fuera: number };
 }
+
+export type WorldEventSeverity = 'leve' | 'moderado' | 'grave';
 
 export interface GovernmentDef {
   id: string;

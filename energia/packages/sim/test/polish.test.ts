@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { gameData } from '@voltaje/data';
-import { createNewGame, deserialize, firmCredit, selectProjectDetail, serialize, step, type Command, type GameState } from '../src';
-import { ctx, data } from './helpers';
+import {
+  createNewGame, currentDate, deserialize, distanceKm, firmCredit, regionExposure, selectPlantDispatch, selectProjectDetail, selectWorldEvents, serialize, stateHash, step,
+  triggerWorldEvent, type Command, type GameState, type SimEvent,
+} from '../src';
+import { ctx, data, grid } from './helpers';
 
 /** Piloto mínimo con capital propio (sin PPA): lleva un proyecto a operación con el primer proveedor disponible. */
 function equityPilot(s: GameState, projectId: string): Command[] {
@@ -26,7 +29,7 @@ function equityPilot(s: GameState, projectId: string): Command[] {
 }
 
 /** Partida con una batería de 4 h en Chile (atajo de prueba: I+D y presencia editadas, como en phase4.test.ts). */
-export function chileBattery(seed: number, mw = 40, years = 6): GameState {
+function chileBattery(seed: number, mw = 40, years = 6): GameState {
   const s = createNewGame(gameData.sim, { seed, companyName: 'x', competitors: false });
   s.company.cashUsd = 1e9;
   step(s, [], ctx);
@@ -101,4 +104,67 @@ describe('Dificultad al crear partida', () => {
     expect(s.company.cashUsd).toBe(gameData.sim.company.cashUsd);
     expect(s.difficultyId).toBeUndefined();
   });
+});
+
+describe('Pedidos de la UI de la Fase 5', () => {
+  it('eventos del mundo: nombre y gravedad en el SimEvent, gravedad/tono/zona en la vista; zona dentro del país', () => {
+    const s = createNewGame(gameData.sim, { seed: 3, companyName: 'x', competitors: false });
+    step(s, [], ctx);
+    const ev: SimEvent[] = [];
+    const e = triggerWorldEvent(s, ctx, 'terremoto', ['CHL'], ev)!;
+    triggerWorldEvent(s, ctx, 'huracan', ['PAN'], ev);
+    triggerWorldEvent(s, ctx, 'crisis_petrolera', null, ev);
+    triggerWorldEvent(s, ctx, 'impuesto_carbono', ['PAN'], ev);
+    expect(e.region).toBeDefined();
+    expect(e.region!.countryCode).toBe('CHL');
+    expect(grid.cell(e.region!.lat, e.region!.lon).country?.code).toBe('CHL');
+    expect(e.region!.radiusKm).toBeGreaterThanOrEqual(80);
+    const we = ev.filter((x) => x.type === 'worldEvent') as Extract<SimEvent, { type: 'worldEvent' }>[];
+    const hur = we.find((x) => x.eventId === 'huracan')!; // el jugador está en Panamá: solo se avisa lo que le toca
+    expect(we.some((x) => x.eventId === 'terremoto')).toBe(false);
+    expect(hur.name).toBe('Huracán');
+    expect(hur.eventSeverity).toBe('grave');
+    expect(hur.region?.countryCode).toBe('PAN');
+    const v = selectWorldEvents(s, ctx);
+    const byId = (id: string) => v.active.find((x) => x.id === id)!;
+    expect(byId('terremoto').severity).toBe('grave');
+    expect(byId('terremoto').region).toEqual(e.region);
+    expect(byId('crisis_petrolera').severity).toBe('grave');
+    expect(byId('crisis_petrolera').region).toBeUndefined();
+    expect(byId('impuesto_carbono').severity).toBe('leve');
+    expect(byId('impuesto_carbono').tone).toBe('info');
+    // Exposición: dentro de la zona 1, fuera la fracción `fuera`.
+    expect(regionExposure(ctx, e, e.region!.lat, e.region!.lon)).toBe(1);
+    expect(regionExposure(ctx, e, e.region!.lat + 8, e.region!.lon)).toBeCloseTo(0.05, 6);
+    expect(distanceKm(0, 0, 1, 0)).toBeCloseTo(111.2, 0);
+  });
+
+  it('despacho: política candidata sin tocar la partida e ingresos previstos del mes por fuente', () => {
+    const s = chileBattery(7, 40, 4);
+    const p = s.projects[0];
+    expect(p.stage).toBe('operacion');
+    // Avanzar al primer día de un mes para comparar la previsión con el cierre.
+    while (currentDate(s).day !== 1) step(s, [], ctx);
+    const h0 = stateHash(s);
+    const now = selectPlantDispatch(s, ctx, p.id)!;
+    const cand = selectPlantDispatch(s, ctx, p.id, { policy: { servicios: true, fraccionServicios: 0.5 } })!;
+    expect(stateHash(s)).toBe(h0);
+    expect(p.dispatch).toBeUndefined();
+    expect(cand.candidate?.error).toBeUndefined();
+    expect(cand.plan!.servicesFrac).toBeCloseTo(0.5, 6);
+    expect(now.plan!.servicesFrac).toBe(0);
+    expect(cand.forecastMonth!.servicesUsd).toBeGreaterThan(0);
+    expect(cand.forecastMonth!.spotUsd).toBeLessThan(now.forecastMonth!.spotUsd);
+    expect(selectPlantDispatch(s, ctx, p.id, { policy: { reservaMin: 5 } })!.candidate?.error).toBeTruthy();
+    // La previsión del mes se parece al cierre real (sin ruido diario ni fallas).
+    const f = now.forecastMonth!;
+    expect(f.capacityUsd).toBeGreaterThan(0);
+    expect(f.netUsd).toBeCloseTo(f.spotUsd + f.capacityUsd + f.servicesUsd + f.ppaUsd - f.purchasesUsd - f.chargeUsd, 6);
+    const n = p.operation!.history.length;
+    while (p.operation!.history.length === n) step(s, [], ctx);
+    const real = p.operation!.history.at(-1)!;
+    expect(real.month).toBe(f.month);
+    expect(Math.abs(real.capacityUsd! / f.capacityUsd - 1)).toBeLessThan(0.1);
+    expect(Math.abs(real.spotUsd! / f.spotUsd - 1)).toBeLessThan(0.25);
+  }, 60_000);
 });

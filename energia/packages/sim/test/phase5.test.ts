@@ -224,7 +224,7 @@ describe('Eventos del mundo y seguros', () => {
     copy.id = `${ai.id}-P99`;
     ai.projects.push(copy);
     const ev: SimEvent[] = [];
-    triggerWorldEvent(t, c2, 'huracan', ['PAN'], ev);
+    triggerWorldEvent(t, c2, 'huracan', ['PAN'], ev, { region: { lat: mine.site.lat, lon: mine.site.lon } }); // zona afectada sobre la planta
     expect(mine.operation!.outages.length).toBeGreaterThan(0);
     expect(copy.operation!.outages.length).toBeGreaterThan(0);
     expect(ev.some((e) => e.type === 'plantDamaged' && e.projectId === mine.id)).toBe(true);
@@ -242,7 +242,7 @@ describe('Eventos del mundo y seguros', () => {
     const premiums = s.finance.statements.at(-1)!.lines.seguro;
     expect(premiums).toBeLessThan(0);
     const cash = s.company.cashUsd;
-    triggerWorldEvent(s, c2, 'terremoto', ['PAN']);
+    triggerWorldEvent(s, c2, 'terremoto', ['PAN'], [], { region: { lat: p.site.lat, lon: p.site.lon } });
     expect(p.insurance!.claims.length).toBe(1);
     expect(s.company.cashUsd).toBeGreaterThan(cash);
     expect(s.finance.month.indemnizaciones).toBeGreaterThan(0);
@@ -251,7 +251,7 @@ describe('Eventos del mundo y seguros', () => {
     // Sin seguro no hay indemnización.
     const u = operatingPlant(10);
     const cash2 = u.company.cashUsd;
-    triggerWorldEvent(u, c2, 'terremoto', ['PAN']);
+    triggerWorldEvent(u, c2, 'terremoto', ['PAN'], [], { region: { lat: u.projects[0].site.lat, lon: u.projects[0].site.lon } });
     expect(u.company.cashUsd).toBe(cash2);
     expect(u.finance.month.indemnizaciones ?? 0).toBe(0);
   }, 60_000);

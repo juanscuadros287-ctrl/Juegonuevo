@@ -516,6 +516,10 @@ export const worldEventSchema = withSource({
   id: z.string(), nombre: z.string(), tipo: z.enum(['economico', 'politico', 'regulatorio', 'conflicto', 'desastre', 'salud', 'tecnologia', 'social']),
   alcance: z.enum(['global', 'pais']), paises: z.array(z.string().length(3)).optional(), amenaza: z.string().optional(),
   prob_anual: prob01, duracion_meses: sourced, efectos: eventEffects, texto: z.string().min(1),
+  /** Gravedad para la UI (avisos y globo). Por defecto según el tipo (ver `worldEventSeverity`). */
+  gravedad: z.enum(['leve', 'moderado', 'grave']).optional(),
+  /** Desastres: zona afectada dentro del país (centro al azar en el país, radio en km); fuera de ella los daños × `fuera`. */
+  region: z.object({ radio_km: sourced, fuera: prob01 }).optional(),
 });
 export const eventsFileSchema = z.object({
   eventos: z.array(worldEventSchema).min(1),
