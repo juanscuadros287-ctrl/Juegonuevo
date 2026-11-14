@@ -1,7 +1,7 @@
 import type { RngState } from './rng';
 import { seedStream } from './rng';
 import { parseIsoDate, toEpochDay } from './calendar';
-import type { SimConfig } from './config';
+import { resolveDifficulty, type SimConfig } from './config';
 import type { Project } from '../project/types';
 import { newBusinessState, newMarketState, type BusinessState, type CompetitorState, type MarketState } from '../business/types';
 
@@ -81,6 +81,11 @@ export interface GameState {
    * Nunca se guarda: en la partida es siempre `undefined` (= jugador).
    */
   actorId?: string;
+  /**
+   * Dificultad elegida al crear la partida (`game.yaml → dificultades`). Opcional: las partidas anteriores no la tienen
+   * (se muestran como sin dificultad; su caja inicial ya está aplicada). Solo cambia la caja inicial del jugador.
+   */
+  difficultyId?: string;
   /** Solo en vistas de actor (Fase 6): la partida completa (para ofertas a personal de otros actores). Nunca se guarda. */
   root?: GameState;
 }
@@ -96,7 +101,9 @@ export function newFinanceState(): FinanceState {
  * Partida nueva. Los competidores IA, los índices de precios y las oportunidades se inicializan en el
  * primer `step` con datos (`ctx`), porque dependen de los YAML. `competitors: false` los desactiva.
  */
-export function createNewGame(config: SimConfig, opts: { seed: number; companyName: string; competitors?: boolean }): GameState {
+export function createNewGame(config: SimConfig, opts: { seed: number; companyName: string; competitors?: boolean; difficultyId?: string }): GameState {
+  const difficulty = resolveDifficulty(config, opts.difficultyId);
+  const cashUsd = difficulty?.cashUsd ?? config.company.cashUsd;
   const rng: Record<string, RngState> = {};
   for (const s of RNG_STREAMS) rng[s] = seedStream(opts.seed, s);
   return {
@@ -108,9 +115,9 @@ export function createNewGame(config: SimConfig, opts: { seed: number; companyNa
     company: {
       name: opts.companyName.trim() || 'Mi empresa',
       homeCountry: config.startCountry,
-      cashUsd: config.company.cashUsd,
+      cashUsd,
       monthlyFixedCostUsd: config.company.monthlyFixedCostUsd,
-      ledger: [{ day: 0, concept: 'Capital inicial', amountUsd: config.company.cashUsd }],
+      ledger: [{ day: 0, concept: 'Capital inicial', amountUsd: cashUsd }],
     },
     rng,
     focus: { countryCode: config.startCountry },
@@ -120,5 +127,6 @@ export function createNewGame(config: SimConfig, opts: { seed: number; companyNa
     business: newBusinessState(),
     market: newMarketState(opts.competitors ?? true),
     competitors: [],
+    ...(difficulty ? { difficultyId: difficulty.id } : {}),
   };
 }

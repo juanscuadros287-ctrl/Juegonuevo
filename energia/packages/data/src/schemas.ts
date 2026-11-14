@@ -17,6 +17,12 @@ export const gameSchema = z.object({
     gastos_fijos_mensuales_usd: z.number().nonnegative(),
     supuesto: z.string().min(1),
   }),
+  /** Dificultad al crear partida (solo cambia el capital inicial del jugador). */
+  dificultades: z.array(z.object({
+    id: z.string().min(1), nombre: z.string().min(1), caja_usd: z.number().positive(), descripcion: z.string().min(1),
+    fuente: z.string().optional(), supuesto: z.string().optional(),
+  }).refine((v) => v.fuente || v.supuesto, { message: 'Falta "fuente" o "supuesto"' })).optional(),
+  dificultad_defecto: z.string().optional(),
   velocidades: z.array(z.object({ id: z.string(), etiqueta: z.string(), dias_por_segundo: z.number().positive() })).min(1),
   autoguardado: z.object({ cada_meses: z.number().int().positive(), min_segundos_reales: z.number().nonnegative(), ranuras: z.number().int().positive() }),
 });
