@@ -664,6 +664,8 @@ export interface PowerDef {
   terminacion_ppa_meses: number;
   /** Crédito de potencia firme por tecnología del juego (mercado de capacidad). */
   credito_firme_tecnologia: Record<string, number>;
+  /** Almacenamiento: duración (h) con la que se reconoce todo el crédito firme; con menos horas, a prorrata. */
+  almacenamiento_firme?: { horas_plenas: number };
   paises: Record<string, PowerCountryDef>;
 }
 

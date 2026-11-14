@@ -169,6 +169,20 @@ export function projectTerms(state: GameState, ctx: SimContext, p: Pick<Project,
   return { ...terms, dispatch, fuel: { ...terms.fuel, varUsdMwh: elec, fuelUsdMwh: elec } };
 }
 
+/**
+ * Crédito de potencia firme de una tecnología (mercado de capacidad). El almacenamiento se reconoce a prorrata de su
+ * duración respecto de `power.almacenamiento_firme.horas_plenas` (una batería de 4 h con 5 h plenas ⇒ 80 %).
+ */
+export function firmCredit(ctx: SimContext, techId: string): number {
+  const P = ctx.data.power;
+  if (!P) return 0;
+  const base = P.credito_firme_tecnologia[techId] ?? 0;
+  const st = ctx.data.technologies[techId]?.almacenamiento;
+  const full = P.almacenamiento_firme?.horas_plenas;
+  if (!st || !full) return base;
+  return base * Math.min(1, st.horas.base / full);
+}
+
 /** Fase 5: ingresos anuales esperados por capacidad y servicios complementarios (año 1, USD). */
 export function capacityAndServicesUsdYear(state: GameState, ctx: SimContext, p: Pick<Project, 'techId' | 'countryCode' | 'mw' | 'dispatch'>, availability: number): { capacityUsd: number; servicesUsd: number } {
   const pc = ctx.data.power?.paises[p.countryCode];
@@ -178,7 +192,7 @@ export function capacityAndServicesUsdYear(state: GameState, ctx: SimContext, p:
   const fx = fxRealOf(state, p.countryCode);
   let capacityUsd = 0, servicesUsd = 0;
   if (pc.capacidad && (mode === 'generacion' || mode === 'termica' || mode === 'almacenamiento')) {
-    capacityUsd = pc.capacidad.precio_usd_kw_mes.base * 12 * (ctx.data.power!.credito_firme_tecnologia[p.techId] ?? 0) * p.mw * 1000 * availability * fx;
+    capacityUsd = pc.capacidad.precio_usd_kw_mes.base * 12 * firmCredit(ctx, p.techId) * p.mw * 1000 * availability * fx;
   }
   const d = p.dispatch;
   if (pc.servicios && d?.servicios && (mode === 'almacenamiento' || mode === 'termica' || tech.hidro?.regulacion)) {

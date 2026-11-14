@@ -499,6 +499,7 @@ export const powerFileSchema = z.object({
   ppa_modalidades: z.object({ bloque: withSource({ prima: z.number().min(-0.2).max(0.3), cobertura: prob01 }), financiero: withSource({ prima: z.number().min(-0.2).max(0.3), cobertura: prob01 }) }),
   terminacion_ppa_meses: z.number().nonnegative().max(60),
   credito_firme_tecnologia: z.record(prob01),
+  almacenamiento_firme: withSource({ horas_plenas: z.number().positive() }).optional(),
   paises: z.record(powerCountrySchema),
 });
 const eventEffects = z.object({
