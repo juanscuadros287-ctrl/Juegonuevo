@@ -28,8 +28,8 @@ function enterGame() {
   });
 }
 
-export function startNewGame(companyName: string, seed: number) {
-  sim.newGame(seed, companyName);
+export function startNewGame(companyName: string, seed: number, difficultyId?: string) {
+  sim.newGame(seed, companyName, difficultyId);
   enterGame();
 }
 

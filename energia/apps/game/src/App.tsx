@@ -26,6 +26,10 @@ import { CountriesPanel } from './ui/world/CountriesPanel';
 import { PowerMarketPanel } from './ui/power/PowerMarketPanel';
 import { WorldPanel } from './ui/power/WorldPanel';
 import { Banners } from './ui/power/Banners';
+import { CompanyWindow } from './ui/team/CompanyWindow';
+import { HelpDialog, SettingsDialog } from './ui/SettingsDialog';
+import { Tutorial } from './ui/Tutorial';
+import { sound } from './ui/sound';
 import { isGrave } from './ui/power/worldLabels';
 import { FUELS_PICK, ui, useUi, type LogEntry, type ToastKind, type UiLink } from './ui/store';
 import { sim } from './worker/client';
@@ -35,12 +39,20 @@ import { fmtMoney } from './ui/format';
 const KIND: Record<string, ToastKind> = { info: 'info', bueno: 'good', malo: 'bad' };
 /** Eventos informativos que también merecen notificación (el resto va solo al registro). */
 const TOAST_INFO = new Set(['projectCreated', 'studyCompleted', 'permitDecided', 'commissioningStarted', 'saleStarted', 'bidSubmitted', 'contractSigned', 'researchStarted', 'contractProjectAssigned',
-  'presenceRequested', 'presenceOpened', 'presenceClosed', 'wellsDrilled', 'insuranceChanged', 'dispatchPolicyChanged', 'climateOutlook', 'worldEvent']);
+  'presenceRequested', 'presenceOpened', 'presenceClosed', 'wellsDrilled', 'insuranceChanged', 'dispatchPolicyChanged', 'climateOutlook', 'worldEvent',
+  'employeeHired', 'employeeFired', 'employeeAssigned', 'salaryChanged', 'trainingStarted', 'trainingCompleted', 'officeUpgradeStarted', 'officeChanged', 'communityInvestment', 'directInvitation']);
+/** Fase 6: cambios de reputación pequeños solo van al registro (son muy frecuentes). */
+const QUIET_REP = 2;
 
 /** A qué ventana lleva un evento de negocio (Fase 3). */
 function businessLink(e: SimEvent): UiLink | undefined {
   // Fase 5: eventos del mundo y clima → ventana Mundo
   if (e.type === 'worldEvent' || e.type === 'worldEventEnded' || e.type === 'climateOutlook') return { window: 'world' };
+  // Fase 6: equipo, reputación y oficinas → ventana Empresa; invitación directa → Mercado con la solicitud
+  if (e.type === 'directInvitation') return { window: 'market', id: e.opportunityId };
+  if ('employeeId' in e || e.type === 'hireRejected') return { window: 'company', id: 'equipo' };
+  if (e.type === 'reputationChanged' || e.type === 'communityInvestment') return { window: 'company', id: 'reputacion' };
+  if (e.type === 'officeChanged' || e.type === 'officeUpgradeStarted') return { window: 'company', id: 'oficinas' };
   if ('opportunityId' in e && (e.type.startsWith('bid') || e.type.startsWith('opportunity'))) return { window: 'market', id: e.opportunityId };
   if ('contractId' in e) return { window: 'contracts', id: e.contractId };
   if ('nodeId' in e) return { window: 'research', id: e.nodeId };
@@ -87,6 +99,7 @@ function useGameEvents() {
         }
         if (link && 'text' in e && 'severity' in e) {
           log.push({ tick, date, text: e.text, severity: e.severity, link });
+          if (e.type === 'reputationChanged' && Math.abs(e.delta) < QUIET_REP) continue;
           if (e.severity !== 'info' || TOAST_INFO.has(e.type)) ui.toast(e.text, KIND[e.severity], undefined, link);
           continue;
         }
@@ -144,6 +157,12 @@ function useKeyboard() {
       if (k === 't') ui.openWindow('catalog');
       if (k === 'l') ui.openWindow('power');
       if (k === 'w') ui.openWindow('world');
+      // Fase 6: ventana Empresa (resumen global, equipo, reputación, oficinas), ayuda
+      if (k === 'b') ui.openCompany('resumen');
+      if (k === 'g') ui.openCompany('equipo');
+      if (k === 'u') ui.openCompany('reputacion');
+      if (k === 'o') ui.openCompany('oficinas');
+      if (k === 'h' || e.key === '?') ui.set((st) => ({ dialog: st.dialog === 'help' ? null : 'help' }));
       if (e.key === 'Escape') {
         if (s.dialog) ui.set({ dialog: null });
         else if (s.bidFor) ui.set({ bidFor: null });
@@ -175,6 +194,7 @@ function Windows() {
   if (w === 'catalog') return <CatalogPanel />;
   if (w === 'power') return <PowerMarketPanel />;
   if (w === 'world') return <WorldPanel />;
+  if (w === 'company') return <CompanyWindow />;
   return null;
 }
 
@@ -186,6 +206,7 @@ export function App() {
   const win = useUi((s) => s.window);
   useGameEvents();
   useKeyboard();
+  useEffect(() => sound.install(), []);
   // gancho para la prueba de humo: leer y cargar la partida como texto (atajos de prueba sobre el JSON)
   useEffect(() => {
     const w = window as unknown as { __voltaje?: object };
@@ -217,10 +238,13 @@ export function App() {
           <Windows />
           <DevelopDialog world={world} />
           <BidDialog />
+          <Tutorial />
           <GameOver />
         </>
       )}
       <Dialogs />
+      <SettingsDialog />
+      <HelpDialog />
       <Toasts />
     </>
   );

@@ -7,6 +7,7 @@ import { SiteLayer } from './sites';
 import { lonLatToVec3 } from './geo';
 import { CountryHighlight, type CountryMark } from './countries';
 import { WorldMarks } from './worldMarks';
+import { OfficeMarks } from './offices';
 
 let globeRef: Globe | null = null;
 let sitesRef: SiteLayer | null = null;
@@ -34,9 +35,12 @@ export function GlobeView({ world }: { world: World }) {
     const marks = new WorldMarks(g, world);
     marks.onPickOpportunity = (id) => { if (ui.get().screen === 'game') ui.openPanel('market', id); };
     marks.onPickEvent = () => { if (ui.get().screen === 'game') ui.openPanel('world'); };
+    // Fase 6: oficinas (clic → Empresa, pestaña Oficinas)
+    const offices = new OfficeMarks(g, world);
+    offices.onPick = () => { if (ui.get().screen === 'game') ui.openCompany('oficinas', false); };
     const sitesPick = g.onPickScreen;
     // un marcador justo bajo el cursor (9 px: el tamaño del ícono) gana; si no, los sitios; si no, la celda
-    g.onPickScreen = (x, y) => (ui.get().screen === 'game' && marks.pickAt(x, y, 9)) || sitesPick(x, y);
+    g.onPickScreen = (x, y) => (ui.get().screen === 'game' && (marks.pickAt(x, y, 9) || offices.pickAt(x, y, 9))) || sitesPick(x, y);
     // gancho para la prueba de humo (tools/screenshots.mjs): mover la cámara y ubicar sitios
     const w = window as unknown as { __voltaje?: object };
     w.__voltaje = Object.assign(w.__voltaje ?? {}, {
@@ -45,6 +49,7 @@ export function GlobeView({ world }: { world: World }) {
       rivalSites: () => sites.rivalIds(),
       oppScreenPos: (id: string) => marks.oppScreenPos(id),
       eventScreenPos: () => marks.eventScreenPos(),
+      officeScreenPos: () => offices.screenPos(),
       geoScreenPos: (lat: number, lon: number) => g.toScreen(lonLatToVec3(lon, lat, 1)),
     });
     const highlight = new CountryHighlight(g.scene, world.shapes);
@@ -92,6 +97,7 @@ export function GlobeView({ world }: { world: World }) {
         }
         highlight.set(marks);
       }
+      if (s.views?.team?.officeMarks !== prev.views?.team?.officeMarks || s.screen !== prev.screen) offices.set(s.screen === 'game' ? s.views?.team?.officeMarks ?? [] : []);
       if (s.views?.power !== prev.views?.power || s.screen !== prev.screen) {
         const p = s.screen === 'game' ? s.views?.power : null;
         marks.setOpportunities(p?.oppMarks ?? []);
@@ -102,7 +108,7 @@ export function GlobeView({ world }: { world: World }) {
     };
     sync();
     const unsub = ui.subscribe(sync);
-    return () => { unsub(); marks.dispose(); sites.dispose(); highlight.dispose(); g.dispose(); globeRef = null; sitesRef = null; };
+    return () => { unsub(); offices.dispose(); marks.dispose(); sites.dispose(); highlight.dispose(); g.dispose(); globeRef = null; sitesRef = null; };
   }, [world]);
 
   return <canvas ref={canvas} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', cursor: 'grab' }} />;

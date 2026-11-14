@@ -66,6 +66,7 @@ export function TopBar() {
   const biz = useUi((s) => s.views?.business);
   const contractAlerts = useUi((s) => (s.game?.business?.contracts ?? []).filter((k) => k.status === 'sin_proyecto' || ((k.status === 'en_desarrollo') && s.game!.tick > k.codDeadlineTick)).length);
   const researching = useUi((s) => !!s.game?.business?.research.active);
+  const teamAlerts = useUi((s) => s.views?.team?.alerts ?? 0);
   if (!game) return null;
   const date = currentDate(game);
   const cash = game.company.cashUsd;
@@ -84,6 +85,7 @@ export function TopBar() {
         <NavButton id="contracts" label="Contratos" keyHint="C" badge={contractAlerts} tone="var(--warn)" />
         <NavButton id="research" label="I+D" keyHint="I" title={researching ? 'Investigación y desarrollo (investigando)' : 'Investigación y desarrollo: nada en curso'} badge={researching ? 0 : 1} tone="var(--warn)" />
         <NavButton id="finance" label="Finanzas" keyHint="F" />
+        <NavButton id="company" label="Empresa" keyHint="B" title="Empresa: resumen global, equipo (G), reputación (U) y oficinas (O)" badge={teamAlerts} tone="var(--warn)" />
         <NavButton id="events" label="Eventos" keyHint="E" badge={unread} />
         <MoreMenu />
       </div>
@@ -107,6 +109,7 @@ export function TopBar() {
       <div className="row" style={{ gap: 4 }}>
         <button onClick={() => ui.set({ dialog: 'save' })} title="Guardar (⌘S)">Guardar</button>
         <button onClick={() => ui.set({ dialog: 'load' })}>Cargar</button>
+        <button onClick={() => ui.set({ dialog: 'help' })} title="Ayuda y atajos (H)" data-nav="help">?</button>
         <button onClick={() => ui.set({ dialog: 'menu' })}>Menú</button>
       </div>
     </div>

@@ -9,11 +9,12 @@ import {
   selectCompanyFinancials, selectCompetitors, selectContracts, selectMyBids, selectOpportunities, selectProjectDetail, selectProjects, selectResearchTree,
   selectSupplierCatalog, serialize, step, PLAYER_ID, selectCountries, selectCountrySheet, selectFuelMarkets, selectTechCatalog, type TechCatalogEntry,
   opportunityLocation, selectClimate, selectMarketShareHistory, selectPlantDispatch, selectPowerMarket, selectPowerMarkets, selectRevenueBySource, selectWorldEvents,
-  triggerWorldEvent, type PlantDispatchView, type Command, type GameState, type GridMeta, type SimContext, type SimEvent,
+  triggerWorldEvent, selectCompanyOverview, selectLaborMarket, selectOffices, selectProjectTeam, selectReputation, selectTeam, selectWorkload, officeLevel,
+  quitProbability, employeeLoad, roleDef, marketSalaryUsd, recruitmentFeeUsd, type PlantDispatchView, type Command, type GameState, type GridMeta, type SimContext, type SimEvent,
 } from '@voltaje/sim';
 import { gameData } from '@voltaje/data';
 import { runAutopilot } from './devPilot';
-import type { BusinessPanel, BusinessViews, FromWorker, OpportunityMark, PowerViews, QuoteReply, QuoteRequest, SiteEstimate, ToWorker, Views } from './protocol';
+import type { BusinessPanel, BusinessViews, CompanyTab, RivalStaff, FromWorker, OfficeMark, OpportunityMark, PowerViews, ProjectTeamView, QuoteReply, QuoteRequest, SiteEstimate, TeamViews, ToWorker, Views } from './protocol';
 
 const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
 
@@ -32,6 +33,11 @@ let powerIso: string | null = null;
 /** Pestaña del proyecto enfocado: el despacho (más costoso) solo se calcula en las pestañas que lo usan. */
 let focusTab: string | null = null;
 const DISPATCH_TABS = new Set(['despacho', 'seguro', 'operacion']);
+/** Fase 6: pestaña de la ventana Empresa (cada pestaña calcula solo sus vistas). */
+let companyTab: CompanyTab = 'resumen';
+/** Contador de comandos aplicados: las vistas del equipo se recalculan solo si cambia el día o se aplicó un comando. */
+let cmdSeq = 0;
+let teamCache: { key: string; views: TeamViews } | null = null;
 /** Ubicación aproximada de cada oportunidad (determinista: se calcula una vez). */
 const oppLoc = new Map<string, { lat: number; lon: number } | null>();
 /** El catálogo (LCOE típico de 20 tecnologías × 13 países) cuesta: se recalcula al cambiar de mes o de I+D. */
@@ -104,6 +110,63 @@ function powerViews(s: GameState): PowerViews | null {
   } catch (e) { console.error('Vista de la Fase 5:', e); return null; }
 }
 
+/** Vistas de la Fase 6: íconos de oficinas y avisos siempre (baratos); el resto con la ventana Empresa abierta. */
+function teamViews(s: GameState): TeamViews | null {
+  if (!s.market?.initialized || !ctx.data.team) return null;
+  const key = `${s.tick}|${cmdSeq}|${panel}|${companyTab}`;
+  if (teamCache?.key === key) return teamCache.views;
+  try {
+    const isos = new Set([s.company.homeCountry, ...Object.keys(s.business.presence ?? {}).filter((i) => s.business.presence![i].status === 'activa'), ...Object.keys(s.business.offices ?? {})]);
+    const officeMarks: OfficeMark[] = [];
+    for (const iso of isos) { const level = officeLevel(s, iso); if (level) officeMarks.push({ code: iso, level, upgrading: !!s.business.offices?.[iso]?.upgradeTo }); }
+    let alerts = 0;
+    for (const e of s.business.team?.employees ?? []) {
+      const cap = roleDef(ctx, e.role)?.capacidad ?? 1;
+      if (quitProbability(ctx, e.morale) >= 0.05 || employeeLoad(s, ctx, e) > cap) alerts++;
+    }
+    const v: TeamViews = { officeMarks, alerts };
+    if (panel === 'company') {
+      if (companyTab === 'resumen') { v.overview = selectCompanyOverview(s, ctx); v.reputation = selectReputation(s, ctx); v.offices = selectOffices(s, ctx); }
+      if (companyTab === 'equipo') { v.team = selectTeam(s, ctx); v.workload = selectWorkload(s, ctx); }
+      if (companyTab === 'contratar') { v.labor = selectLaborMarket(s, ctx); v.team = selectTeam(s, ctx); v.offices = selectOffices(s, ctx); v.rivalStaff = rivalStaff(s); }
+      if (companyTab === 'reputacion') v.reputation = selectReputation(s, ctx);
+      if (companyTab === 'oficinas') { v.offices = selectOffices(s, ctx); v.reputation = selectReputation(s, ctx); }
+    }
+    teamCache = { key, views: v };
+    return v;
+  } catch (e) { console.error('Vista de la Fase 6:', e); return null; }
+}
+
+/** Perfil público del personal de las empresas rivales activas (lo mismo que ve la IA del jugador). */
+function rivalStaff(s: GameState): RivalStaff[] {
+  const out: RivalStaff[] = [];
+  for (const c of s.competitors) {
+    if (c.status !== 'activa') continue;
+    for (const e of c.business.team?.employees ?? []) {
+      const m = marketSalaryUsd(s, ctx, e);
+      out.push({ id: e.id, name: e.name, role: e.role, roleName: roleDef(ctx, e.role)?.nombre ?? e.role, skill: e.skill, experienceYears: Math.round(e.experienceYears), countryCode: e.countryCode,
+        companyId: c.id, companyName: c.name, marketUsdMonth: m, recruitmentFeeUsd: recruitmentFeeUsd(ctx, m * 1.25) });
+    }
+  }
+  return out.sort((a, b) => b.skill - a.skill);
+}
+
+function projectTeamView(s: GameState): ProjectTeamView | null {
+  if (!focus || focusTab !== 'equipo') return null;
+  try { return selectProjectTeam(s, ctx, focus) ?? null; } catch (e) { console.error('Equipo del proyecto:', e); return null; }
+}
+
+/**
+ * La UI solo lee de la partida la empresa, los proyectos propios, `business` y las fechas: el mercado (horario, suministro,
+ * historiales, mercado laboral) y los competidores completos viajan en las vistas. Se envía una copia superficial sin ellos
+ * (≈ 90 % menos datos que clonar en cada instantánea).
+ */
+function leanState(s: GameState): GameState {
+  const m = s.market;
+  const market = m ? { initialized: m.initialized, competitorsEnabled: m.competitorsEnabled, nextOpportunityId: m.nextOpportunityId, opportunities: [] } : m;
+  return { ...s, market: market as unknown as GameState['market'], competitors: [] };
+}
+
 function dispatchView(s: GameState): PlantDispatchView | null {
   if (!focus || !focusTab || !DISPATCH_TABS.has(focusTab)) return null;
   const p = s.projects.find((x) => x.id === focus);
@@ -114,7 +177,8 @@ function dispatchView(s: GameState): PlantDispatchView | null {
 function views(s: GameState): Views {
   let detail = null;
   if (focus) { try { detail = selectProjectDetail(s, ctx, focus); } catch { detail = null; } }
-  return { projects: selectProjects(s, ctx), finance: selectCompanyFinancials(s, ctx), detail, business: businessViews(s), power: powerViews(s), dispatch: dispatchView(s) };
+  return { projects: selectProjects(s, ctx), finance: selectCompanyFinancials(s, ctx), detail, business: businessViews(s), power: powerViews(s), dispatch: dispatchView(s),
+    team: teamViews(s), projectTeam: projectTeamView(s) };
 }
 
 /** Vista previa de una política de despacho: la misma vista sobre una copia superficial del estado con la política nueva. */
@@ -130,7 +194,7 @@ function snapshot(force = true) {
   if (!force && now - lastSnapshot < SNAPSHOT_MS) { dirty = true; return; }
   lastSnapshot = now;
   dirty = false;
-  post({ t: 'snapshot', state, views: views(state) });
+  post({ t: 'snapshot', state: leanState(state), views: views(state) });
 }
 
 function advance(days: number) {
@@ -139,6 +203,7 @@ function advance(days: number) {
   for (let d = 0; d < days; d++) {
     // los comandos esperan a que la grilla esté cargada (createProject la necesita)
     const cmds = d === 0 && gridReady ? pending : [];
+    if (cmds.length) cmdSeq++;
     events.push(...step(state, cmds, ctx));
     if (cmds.length) pending = [];
     if (state.finance.bankrupt) break;
@@ -157,6 +222,7 @@ setInterval(() => {
     if (pending.length && gridReady) {
       const events = applyCommands(state, pending, ctx);
       pending = [];
+      cmdSeq++;
       if (events.length) post({ t: 'events', events });
       snapshot();
     } else if (dirty) snapshot();
@@ -237,7 +303,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       void loadGrid(m.gridUrl, m.binUrl);
       break;
     case 'new':
-      state = createNewGame(gameData.sim, { seed: m.seed, companyName: m.companyName });
+      // Fase 6: dificultad (caja inicial) si los datos la tienen; el motor ignora la opción si no la conoce
+      state = createNewGame(gameData.sim, { seed: m.seed, companyName: m.companyName, ...(m.difficultyId ? { difficultyId: m.difficultyId } : {}) } as Parameters<typeof createNewGame>[1]);
+      teamCache = null;
       // el mundo de la Fase 3 (mercado, competidores, I+D) se arma en el primer applyCommands/step: así el mercado se ve en pausa
       { const ev = applyCommands(state, [], ctx); if (ev.length) post({ t: 'events', events: ev }); }
       pending = []; carry = 0; daysPerSecond = 0; focus = null;
@@ -266,6 +334,10 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       focus = m.projectId;
       focusTab = m.tab ?? null;
       snapshot();
+      break;
+    case 'companyTab':
+      companyTab = m.tab;
+      if (panel === 'company') snapshot();
       break;
     case 'powerCountry':
       powerIso = m.iso3;

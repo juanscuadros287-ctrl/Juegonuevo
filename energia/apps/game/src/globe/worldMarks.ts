@@ -204,7 +204,7 @@ function outline(s: CountryShape, color: string, grave: boolean, r: number): THR
 }
 
 /** Centro y tamaño de la región afectada: la zona del país si tiene (Texas en EE. UU.) o el polígono más grande. */
-function region(world: World, code: string, shape?: CountryShape): { lat: number; lon: number; extentDeg: number } | null {
+export function region(world: World, code: string, shape?: CountryShape): { lat: number; lon: number; extentDeg: number } | null {
   const z = gameData.simData.countries[code]?.zona;
   if (z) return { lat: (z.lat_min + z.lat_max) / 2, lon: (z.lon_min + z.lon_max) / 2, extentDeg: Math.max(z.lat_max - z.lat_min, z.lon_max - z.lon_min) };
   let best: number[] | null = null;

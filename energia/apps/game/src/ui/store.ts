@@ -2,11 +2,13 @@ import { useSyncExternalStore } from 'react';
 import type { GameState, Severity } from '@voltaje/sim';
 import { gameData } from '@voltaje/data';
 import { sim } from '../worker/client';
-import type { BusinessPanel, Views } from '../worker/protocol';
+import { sound } from './sound';
+import { settings } from './settings';
+import type { BusinessPanel, CompanyTab, Views } from '../worker/protocol';
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';
 export type WindowId = 'projects' | 'finance' | 'events' | 'project' | BusinessPanel;
-const BUSINESS_PANELS = new Set<string>(['market', 'contracts', 'research', 'competitors', 'suppliers', 'countries', 'catalog', 'power', 'world']);
+const BUSINESS_PANELS = new Set<string>(['market', 'contracts', 'research', 'competitors', 'suppliers', 'countries', 'catalog', 'power', 'world', 'company']);
 /** Elegido especial de la ventana Países: la pestaña de combustibles. */
 export const FUELS_PICK = '@combustibles';
 
@@ -25,7 +27,7 @@ export interface UiState {
   layerId: string | null;
   layerOpacity: number;
   selected: { lat: number; lon: number } | null;
-  dialog: null | 'save' | 'load' | 'menu';
+  dialog: null | 'save' | 'load' | 'menu' | 'settings' | 'help';
   /** Ventana grande abierta (proyectos, finanzas, eventos o detalle de un proyecto). */
   window: WindowId | null;
   projectId: string | null;
@@ -43,6 +45,10 @@ export interface UiState {
   toasts: { id: number; text: string; kind: ToastKind; projectId?: string; link?: UiLink }[];
   /** Fase 5: avisos grandes de eventos graves del mundo (se cierran a mano o solos tras unos segundos). */
   banners: { id: number; uid: number; title: string; text: string; scope: string }[];
+  /** Fase 6: pestaña de la ventana Empresa. */
+  companyTab: CompanyTab;
+  /** Guía de primeros pasos visible (se puede cerrar; se recuerda en los ajustes). */
+  tutorial: boolean;
 }
 
 let state: UiState = {
@@ -65,6 +71,8 @@ let state: UiState = {
   unread: 0,
   toasts: [],
   banners: [],
+  companyTab: 'resumen',
+  tutorial: settings.get().tutorial,
 };
 const listeners = new Set<() => void>();
 let toastSeq = 0;
@@ -85,6 +93,7 @@ export const ui = {
   },
   toast(text: string, kind: ToastKind = 'info', projectId?: string, link?: UiLink) {
     const id = ++toastSeq;
+    sound.notify(kind);
     ui.set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, kind, projectId, link }] }));
     setTimeout(() => ui.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'bad' ? 7000 : 4500);
   },
@@ -110,6 +119,7 @@ export const ui = {
   openCountry(iso3: string) { ui.openPanel('countries', iso3); },
   follow(link: UiLink) {
     if ('projectId' in link) ui.openProject(link.projectId);
+    else if (link.window === 'company') ui.openCompany((link.id as CompanyTab | undefined) ?? 'resumen', false);
     else ui.openPanel(link.window, link.id);
   },
   openProject(id: string, tab = 'resumen') {
@@ -128,6 +138,16 @@ export const ui = {
     sim.powerCountry(iso3);
     ui.openPanel('power', iso3);
   },
+  /** Ventana Empresa en una pestaña (no la cierra si ya estaba abierta en otra pestaña). */
+  openCompany(tab: CompanyTab = ui.get().companyTab, toggle = true) {
+    const s = ui.get();
+    sim.companyTab(tab);
+    if (toggle && s.window === 'company' && s.companyTab === tab) { ui.openWindow(null); return; }
+    sim.focus(null);
+    sim.panel('company');
+    ui.set({ window: 'company', companyTab: tab, bidFor: null });
+  },
+  setCompanyTab(tab: CompanyTab) { sim.companyTab(tab); ui.set({ companyTab: tab }); },
   banner(b: { uid: number; title: string; text: string; scope: string }) {
     const id = ++toastSeq;
     ui.set((s) => ({ banners: [...s.banners.filter((x) => x.uid !== b.uid).slice(-1), { ...b, id }] }));

@@ -1,3 +1,4 @@
+import { graphicsQuality } from '../ui/settings';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { LayerDef } from '@voltaje/data';
@@ -99,9 +100,9 @@ export class Globe {
 
   constructor(private canvas: HTMLCanvasElement, private world: World) {
     const g = theme.globe;
-    // `?aa=0` (prueba de humo en CPU): sin antialias, que en swiftshader es lo más caro de cada cuadro
-    const params = new URLSearchParams(location.search);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: params.get('aa') !== '0', alpha: true });
+    // calidad de los ajustes (texturas y antialias); `?aa=0`/`?tex=4096` (prueba de humo en CPU) tienen prioridad
+    const q = graphicsQuality();
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -110,7 +111,7 @@ export class Globe {
 
     // Texturas de mapa: 8192 px en Apple Silicon (costas nítidas al acercarse), 4096 si la GPU no da más.
     // `?tex=4096` (prueba de humo en CPU) baja la resolución para cargar más rápido.
-    const texParam = Number(params.get('tex')) || 8192;
+    const texParam = q.texSize;
     const texSize = Math.min(texParam, 8192, this.renderer.capabilities.maxTextureSize);
     this.material = new THREE.ShaderMaterial({
       vertexShader: vertex,

@@ -1,5 +1,5 @@
 import type { Command, DispatchPolicy, FinancingPreview, PlantDispatchView, GameState, SimEvent, ViabilityResult } from '@voltaje/sim';
-import type { BusinessPanel, FromWorker, QuoteReply, QuoteRequest, SiteEstimate, ToWorker, Views } from './protocol';
+import type { BusinessPanel, CompanyTab, FromWorker, QuoteReply, QuoteRequest, SiteEstimate, ToWorker, Views } from './protocol';
 
 type Listener<T> = (v: T) => void;
 type Reply = Extract<FromWorker, { reqId: number }>;
@@ -39,7 +39,9 @@ export class SimClient {
     return new Promise((resolve) => { this.waiting.set(id, resolve as (m: Reply) => void); this.send(make(id)); });
   }
 
-  newGame(seed: number, companyName: string) { this.send({ t: 'new', seed, companyName }); }
+  newGame(seed: number, companyName: string, difficultyId?: string) { this.send({ t: 'new', seed, companyName, difficultyId }); }
+  /** Pestaña de la ventana Empresa (Fase 6). */
+  companyTab(tab: CompanyTab) { this.send({ t: 'companyTab', tab }); }
   setSpeed(daysPerSecond: number) { this.send({ t: 'speed', daysPerSecond }); }
   command(cmd: Command) { this.send({ t: 'cmd', cmd }); }
   focus(projectId: string | null, tab?: string) { this.send({ t: 'focus', projectId, tab }); }

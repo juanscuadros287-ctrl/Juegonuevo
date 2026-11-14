@@ -78,6 +78,8 @@ export function Dialogs() {
       <div style={{ display: 'grid', gap: 8 }}>
         <button onClick={() => ui.set({ dialog: 'save' })}>Guardar partida</button>
         <button onClick={() => ui.set({ dialog: 'load' })}>Cargar partida</button>
+        <button onClick={() => ui.set({ dialog: 'settings' })}>Ajustes</button>
+        <button onClick={() => ui.set({ dialog: 'help' })}>Ayuda y atajos</button>
         <button className="danger" onClick={() => { if (confirm('¿Salir al menú principal? Perderás el progreso no guardado.')) quitToMenu(); }}>Salir al menú principal</button>
       </div>
     </Modal>

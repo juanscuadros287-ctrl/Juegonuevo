@@ -14,8 +14,9 @@ import { ConstructionTab } from './ConstructionTab';
 import { OperationTab } from './OperationTab';
 import { DispatchTab } from './DispatchTab';
 import { InsuranceTab } from './InsuranceTab';
+import { TeamTabProject } from './TeamTabProject';
 
-type TabId = 'resumen' | 'estudios' | 'permisos' | 'comercial' | 'financiacion' | 'construccion' | 'operacion' | 'despacho' | 'seguro';
+type TabId = 'resumen' | 'estudios' | 'permisos' | 'comercial' | 'financiacion' | 'construccion' | 'operacion' | 'despacho' | 'seguro' | 'equipo';
 
 export function cmd(c: Parameters<typeof sim.command>[0]) { sim.command(c); }
 
@@ -47,6 +48,8 @@ export function ProjectWindow() {
   const raw = ui.get().game?.projects.find((p) => p.id === pid);
   if (d.operation) tabs.push({ id: 'despacho', label: 'Despacho y venta', badge: raw?.codBlocked ? dot(1, 'var(--bad)') : undefined });
   if (d.operation || d.construction) tabs.push({ id: 'seguro', label: 'Seguro', badge: raw && !raw.insurance ? <span className="tab-dot" style={{ background: 'var(--text-dim)' }}>!</span> : undefined });
+  // Fase 6: equipo del proyecto (puntajes y modificadores que se aplican hoy)
+  if (s.active) tabs.push({ id: 'equipo', label: 'Equipo' });
   const runViability = async () => {
     setViab({ id: pid, tick, busy: true });
     const r = await sim.viability(pid, 500);
@@ -83,6 +86,7 @@ export function ProjectWindow() {
         {tab === 'operacion' && <OperationTab d={d} />}
         {tab === 'despacho' && <DispatchTab d={d} />}
         {tab === 'seguro' && <InsuranceTab d={d} />}
+        {tab === 'equipo' && <TeamTabProject d={d} />}
       </div>
     </Window>
   );

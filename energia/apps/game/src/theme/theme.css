@@ -325,3 +325,39 @@ i.lg-crit { display: inline-block; width: 16px; height: 3px; background: var(--a
   .market-side { width: 260px; }
 }
 @media (max-width: 1720px) { .world-chip .wc-text { display: none; } .topbar .company { display: none; } .topbar .date-long { display: none; } .topbar .date-short { display: inline; } .topbar .date { min-width: 0; } }
+
+/* ---------- Fase 6: empresa (equipo, mercado laboral, reputación, oficinas), ayuda, ajustes y guía ---------- */
+.small { font-size: 11.5px; }
+.split { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+.split-main { flex: 1; min-width: 0; }
+.split > .side-card { position: sticky; top: 0; }
+.area-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.area-card { border: 1px solid rgba(140,180,220,.12); border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,.03); display: grid; gap: 2px; align-content: start; }
+.assign-list { display: grid; gap: 3px; max-height: 180px; overflow-y: auto; padding: 6px 8px; border: 1px solid var(--panel-border); border-radius: 7px; background: rgba(0,0,0,.18); }
+.assign-list label { color: var(--text); gap: 6px; }
+label input[type=checkbox] { margin: 0; accent-color: var(--accent); }
+i.dot { display: inline-block; width: 7px; height: 7px; border-radius: 4px; flex: none; }
+.drop-zone { border: 1px dashed var(--panel-border); border-radius: 9px; padding: 8px 10px; background: rgba(255,255,255,.02); display: grid; gap: 4px; align-content: start; min-height: 74px; transition: background .1s, border-color .1s; }
+.drop-zone.over { border-color: var(--accent); background: rgba(255,203,61,.08); }
+.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; margin-top: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.person-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid; border-radius: 99px; font-size: 12px; background: rgba(255,255,255,.05); cursor: grab; }
+.person-chip i { width: 7px; height: 7px; border-radius: 4px; display: inline-block; }
+.person-chip .chip-x { border: none; background: none; padding: 0 0 0 2px; line-height: 1; color: var(--text-dim); }
+.office-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-top: 14px; }
+.office-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.office-level { border: 1px solid; border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,.025); }
+.settings-grid { display: grid; grid-template-columns: 120px 1fr; gap: 14px 16px; align-items: start; }
+.settings-grid label { color: var(--text); gap: 6px; }
+.help-text ol, .help-text ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 12.5px; }
+.tutorial { position: absolute; left: 60px; bottom: 16px; width: 340px; padding: 12px 14px; z-index: 4; border-left: 3px solid var(--accent); background: var(--panel-solid); }
+.tutorial-step { font-family: var(--mono); font-size: 11px; color: var(--accent-text); background: var(--accent); border-radius: 5px; padding: 0 5px; }
+.tutorial-dots { display: flex; gap: 4px; }
+.tutorial-dots i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); }
+.tutorial-dots i.done { background: var(--good); }
+.tutorial-dots i.now { background: var(--accent); }
+@media (max-width: 1360px) {
+  .split { flex-direction: column; }
+  .split > .side-card { position: static; width: 100% !important; }
+  .office-levels { grid-template-columns: 1fr; }
+}

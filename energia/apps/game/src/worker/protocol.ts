@@ -3,10 +3,39 @@ import type {
   MyBidView, OpportunityView, ProjectDetail, ProjectSummary, ResearchTreeView, SimEvent, SitePreview, SupplierCatalog, SupplierCatalogItem, TechCatalogEntry,
   ViabilityResult, selectFuelMarkets, ClimateView, DispatchPolicy, PlantDispatchView, PowerMarketView, WorldEventView, WorldEventsOverview,
   selectMarketShareHistory, selectPowerMarkets, selectRevenueBySource,
+  OfficeLevelId, TeamOverview, selectCompanyOverview, selectLaborMarket, selectOffices, selectProjectTeam, selectReputation, selectWorkload,
 } from '@voltaje/sim';
 
 /** Paneles de las Fases 3 y 4 cuyas vistas (más pesadas) solo se calculan mientras están abiertos. */
-export type BusinessPanel = 'market' | 'contracts' | 'research' | 'competitors' | 'suppliers' | 'countries' | 'catalog' | 'power' | 'world';
+export type BusinessPanel = 'market' | 'contracts' | 'research' | 'competitors' | 'suppliers' | 'countries' | 'catalog' | 'power' | 'world' | 'company';
+
+// ───────── Fase 6 ─────────
+/** Pestañas de la ventana Empresa (resumen global, equipo, contratar, reputación y oficinas). */
+export type CompanyTab = 'resumen' | 'equipo' | 'contratar' | 'reputacion' | 'oficinas';
+export type CompanyOverview = ReturnType<typeof selectCompanyOverview>;
+export type LaborMarketView = ReturnType<typeof selectLaborMarket>;
+export type ReputationView = ReturnType<typeof selectReputation>;
+export type OfficeView = ReturnType<typeof selectOffices>[number];
+export type WorkloadView = ReturnType<typeof selectWorkload>;
+export type ProjectTeamView = NonNullable<ReturnType<typeof selectProjectTeam>>;
+/** Oficina de un país para el globo (ícono por nivel). */
+/** Perfil público de una persona de otra empresa (rol, habilidad, país; nunca su salario ni su moral). */
+export interface RivalStaff { id: string; name: string; role: string; roleName: string; skill: number; experienceYears: number; countryCode: string; companyId: string; companyName: string; marketUsdMonth: number; recruitmentFeeUsd: number }
+export interface OfficeMark { code: string; level: OfficeLevelId; upgrading: boolean }
+/** Vistas de la Fase 6: las oficinas del globo siempre; el resto solo con la ventana Empresa abierta y según la pestaña. */
+export interface TeamViews {
+  officeMarks: OfficeMark[];
+  /** Personas con riesgo de renuncia alto (≥ 5 %/mes) o sobrecargadas, para el aviso de la barra. */
+  alerts: number;
+  overview?: CompanyOverview;
+  team?: TeamOverview;
+  workload?: WorkloadView;
+  labor?: LaborMarketView;
+  reputation?: ReputationView;
+  offices?: OfficeView[];
+  /** Personal de los competidores (perfil público) para ofertas (`poachEmployee`). */
+  rivalStaff?: RivalStaff[];
+}
 
 export type FuelMarket = ReturnType<typeof selectFuelMarkets>[number];
 
@@ -77,6 +106,10 @@ export interface Views {
   power: PowerViews | null;
   /** Despacho, ventas y seguro del proyecto enfocado (solo si opera o está en obra). */
   dispatch: PlantDispatchView | null;
+  /** Fase 6. */
+  team: TeamViews | null;
+  /** Equipo del proyecto enfocado (solo en la pestaña Equipo). */
+  projectTeam: ProjectTeamView | null;
 }
 
 /** Estimación económica de un sitio antes de crear el proyecto (proyecto simulado sobre una copia del estado). */
@@ -93,7 +126,8 @@ export interface SiteEstimate {
 
 export type ToWorker =
   | { t: 'init'; gridUrl: string; binUrl: string }
-  | { t: 'new'; seed: number; companyName: string }
+  | { t: 'new'; seed: number; companyName: string; difficultyId?: string }
+  | { t: 'companyTab'; tab: CompanyTab }
   | { t: 'load'; text: string; reqId: number }
   | { t: 'speed'; daysPerSecond: number } // 0 = pausa
   | { t: 'cmd'; cmd: Command }
