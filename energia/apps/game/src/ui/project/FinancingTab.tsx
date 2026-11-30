@@ -3,7 +3,7 @@ import { gameData } from '@voltaje/data';
 import type { FinancingPreview, ProjectDetail } from '@voltaje/sim';
 import { sim } from '../../worker/client';
 import { ui, useUi } from '../store';
-import { Pill, Section, Stat } from '../common';
+import { ConfirmButton, Pill, Section, Stat } from '../common';
 import { dateOfTick, fmtDate, fmtMoney, fmtNum, fmtPct } from '../format';
 import { cmd } from './ProjectWindow';
 
@@ -71,6 +71,7 @@ export function FinancingTab({ d }: { d: ProjectDetail }) {
           {!d.suppliers.selected && <> <button className="link" onClick={() => ui.set({ projectTab: 'construccion' })}>Elegir proveedores →</button></>}
         </div>
       )}
+      <BridgeSection pid={pid} />
       <Section title="Prestamista">
         <div className="grid3">
           {d.lenders.map((l) => (
@@ -126,5 +127,45 @@ export function FinancingTab({ d }: { d: ProjectDetail }) {
         </Section>
       </div>
     </>
+  );
+}
+
+/**
+ * Crédito puente de desarrollo (`bridgeQuote` del motor, calculado en el worker solo en esta pestaña): con un PPA firmado o un
+ * contrato de licitación presta contra lo invertido en desarrollo; intereses capitalizados; se paga con la venta, al empezar
+ * la obra, al abandonar o al vencer.
+ */
+function BridgeSection({ pid }: { pid: string }) {
+  const q = useUi((s) => s.views?.bridge);
+  const loan = useUi((s) => s.game?.projects.find((p) => p.id === pid)?.bridge);
+  const g = useUi((s) => s.game);
+  const [amount, setAmount] = useState(0);
+  useEffect(() => { if (q) setAmount(Math.round(q.maxDrawUsd / 1000) * 1000); }, [q?.maxDrawUsd]);
+  if (!q) return null;
+  const out = q.outstandingUsd;
+  return (
+    <Section title="Crédito puente de desarrollo" right={<span className="dim small">tasa {fmtPct(q.rate, 1)} · comisión {fmtPct(q.feeFrac, 1)} · {q.maturityMonths} meses · intereses capitalizados</span>}>
+      <div data-testid="bridge">
+        <div className="stats-row">
+          <Stat label="Saldo" value={fmtMoney(out)} tone={out > 0 ? 'warn' : undefined} hint={loan && g ? `vence ${fmtDate(dateOfTick(g, loan.maturityTick))}` : 'sin crédito'} />
+          <Stat label="Límite" value={fmtMoney(q.limitUsd)} hint="mín(desarrollo invertido, valor de venta)" />
+          <Stat label="Disponible hoy" value={fmtMoney(q.maxDrawUsd)} tone={q.available ? 'good' : undefined} />
+        </div>
+        {q.available ? (
+          <div className="row" style={{ gap: 8, marginTop: 6 }}>
+            <input type="range" min={0} max={Math.max(0, q.maxDrawUsd)} step={1000} value={amount} onChange={(e) => setAmount(+e.target.value)} style={{ maxWidth: 320 }} data-testid="bridge-amount" />
+            <span className="mono" style={{ width: 100 }}>{fmtMoney(amount)}</span>
+            <ConfirmButton className="primary" disabled={amount <= 0} confirm={`Recibes ${fmtMoney(amount * (1 - q.feeFrac))} (comisión ${fmtMoney(amount * q.feeFrac)})`} onConfirm={() => cmd({ type: 'drawBridgeLoan', projectId: pid, amountUsd: amount })}>Pedir crédito puente</ConfirmButton>
+          </div>
+        ) : out <= 0 && <div className="dim small">{q.blockers.join(' ')}</div>}
+        {out > 0 && (
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <span className="dim small">Se paga solo al vender, al empezar la obra, al abandonar o al vencer.</span>
+            <span className="spacer" />
+            <ConfirmButton confirm={`¿Pagar ${fmtMoney(out)} ahora?`} onConfirm={() => cmd({ type: 'repayBridgeLoan', projectId: pid })}>Pagar el saldo</ConfirmButton>
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }

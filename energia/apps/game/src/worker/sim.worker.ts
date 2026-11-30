@@ -10,7 +10,7 @@ import {
   selectSupplierCatalog, serialize, step, PLAYER_ID, selectCountries, selectCountrySheet, selectFuelMarkets, selectTechCatalog, type TechCatalogEntry,
   opportunityLocation, selectClimate, selectMarketShareHistory, selectPlantDispatch, selectPowerMarket, selectPowerMarkets, selectRevenueBySource, selectWorldEvents,
   triggerWorldEvent, selectCompanyOverview, selectLaborMarket, selectOffices, selectProjectTeam, selectReputation, selectTeam, selectWorkload, officeLevel,
-  quitProbability, employeeLoad, roleDef, marketSalaryUsd, recruitmentFeeUsd, type PlantDispatchView, type Command, type GameState, type GridMeta, type SimContext, type SimEvent,
+  quitProbability, employeeLoad, roleDef, marketSalaryUsd, recruitmentFeeUsd, bridgeQuote, type BridgeQuote, type PlantDispatchView, type Command, type GameState, type GridMeta, type SimContext, type SimEvent,
 } from '@voltaje/sim';
 import { gameData } from '@voltaje/data';
 import { runAutopilot } from './devPilot';
@@ -151,6 +151,14 @@ function rivalStaff(s: GameState): RivalStaff[] {
   return out.sort((a, b) => b.skill - a.skill);
 }
 
+/** Crédito puente del proyecto enfocado (pestaña Financiación). */
+function bridgeView(s: GameState): BridgeQuote | null {
+  if (!focus || focusTab !== 'financiacion') return null;
+  const p = s.projects.find((x) => x.id === focus);
+  if (!p) return null;
+  try { return bridgeQuote(s, ctx, p); } catch (e) { console.error('Crédito puente:', e); return null; }
+}
+
 function projectTeamView(s: GameState): ProjectTeamView | null {
   if (!focus || focusTab !== 'equipo') return null;
   try { return selectProjectTeam(s, ctx, focus) ?? null; } catch (e) { console.error('Equipo del proyecto:', e); return null; }
@@ -178,14 +186,14 @@ function views(s: GameState): Views {
   let detail = null;
   if (focus) { try { detail = selectProjectDetail(s, ctx, focus); } catch { detail = null; } }
   return { projects: selectProjects(s, ctx), finance: selectCompanyFinancials(s, ctx), detail, business: businessViews(s), power: powerViews(s), dispatch: dispatchView(s),
-    team: teamViews(s), projectTeam: projectTeamView(s) };
+    team: teamViews(s), projectTeam: projectTeamView(s), bridge: bridgeView(s) };
 }
 
 /** Vista previa de una política de despacho: la misma vista sobre una copia superficial del estado con la política nueva. */
 function dispatchPreview(projectId: string, policy: import('@voltaje/sim').DispatchPolicy): PlantDispatchView | null {
   if (!state) return null;
-  const copy: GameState = { ...state, projects: state.projects.map((p) => (p.id === projectId ? { ...p, dispatch: policy, operation: p.operation && { ...p.operation, plan: undefined } } : p)) };
-  return selectPlantDispatch(copy, ctx, projectId);
+  // el motor calcula la política candidata sin tocar la partida (`candidate`)
+  return selectPlantDispatch(state, ctx, projectId, { policy });
 }
 
 function snapshot(force = true) {

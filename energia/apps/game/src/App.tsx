@@ -40,7 +40,7 @@ const KIND: Record<string, ToastKind> = { info: 'info', bueno: 'good', malo: 'ba
 /** Eventos informativos que también merecen notificación (el resto va solo al registro). */
 const TOAST_INFO = new Set(['projectCreated', 'studyCompleted', 'permitDecided', 'commissioningStarted', 'saleStarted', 'bidSubmitted', 'contractSigned', 'researchStarted', 'contractProjectAssigned',
   'presenceRequested', 'presenceOpened', 'presenceClosed', 'wellsDrilled', 'insuranceChanged', 'dispatchPolicyChanged', 'climateOutlook', 'worldEvent',
-  'employeeHired', 'employeeFired', 'employeeAssigned', 'salaryChanged', 'trainingStarted', 'trainingCompleted', 'officeUpgradeStarted', 'officeChanged', 'communityInvestment', 'directInvitation']);
+  'employeeHired', 'employeeFired', 'employeeAssigned', 'salaryChanged', 'trainingStarted', 'trainingCompleted', 'officeUpgradeStarted', 'officeChanged', 'communityInvestment', 'directInvitation', 'bridgeLoanDrawn', 'bridgeLoanRepaid']);
 /** Fase 6: cambios de reputación pequeños solo van al registro (son muy frecuentes). */
 const QUIET_REP = 2;
 
@@ -89,10 +89,11 @@ function useGameEvents() {
         if (e.type === 'worldEvent') {
           const v = sim.views?.power?.worldActive.find((x) => x.uid === e.uid);
           const kind = v?.kind ?? gameData.simData.world?.eventos.find((x) => x.id === e.eventId)?.tipo ?? '';
-          if (isGrave({ id: e.eventId, kind })) {
+          // gravedad del motor (evento o vista); sin ella, por tipo
+          if (isGrave({ id: e.eventId, kind, severity: v?.severity ?? e.eventSeverity })) {
             const def = gameData.simData.world?.eventos.find((x) => x.id === e.eventId);
             const scope = e.countryCode ? gameData.simData.countries[e.countryCode]?.nombre ?? e.countryCode : 'Mundial';
-            ui.banner({ uid: e.uid, title: v?.name ?? def?.nombre ?? 'Evento del mundo', text: e.text, scope: v?.scopeLabel ?? scope });
+            ui.banner({ uid: e.uid, title: v?.name ?? e.name ?? def?.nombre ?? 'Evento del mundo', text: e.text, scope: v?.scopeLabel ?? scope });
             log.push({ tick, date, text: e.text, severity: e.severity, link: link! });
             continue;
           }

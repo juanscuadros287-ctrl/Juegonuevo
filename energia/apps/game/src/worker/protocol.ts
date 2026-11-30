@@ -3,7 +3,7 @@ import type {
   MyBidView, OpportunityView, ProjectDetail, ProjectSummary, ResearchTreeView, SimEvent, SitePreview, SupplierCatalog, SupplierCatalogItem, TechCatalogEntry,
   ViabilityResult, selectFuelMarkets, ClimateView, DispatchPolicy, PlantDispatchView, PowerMarketView, WorldEventView, WorldEventsOverview,
   selectMarketShareHistory, selectPowerMarkets, selectRevenueBySource,
-  OfficeLevelId, TeamOverview, selectCompanyOverview, selectLaborMarket, selectOffices, selectProjectTeam, selectReputation, selectWorkload,
+  OfficeLevelId, TeamOverview, BridgeQuote, selectCompanyOverview, selectLaborMarket, selectOffices, selectProjectTeam, selectReputation, selectWorkload,
 } from '@voltaje/sim';
 
 /** Paneles de las Fases 3 y 4 cuyas vistas (más pesadas) solo se calculan mientras están abiertos. */
@@ -110,6 +110,8 @@ export interface Views {
   team: TeamViews | null;
   /** Equipo del proyecto enfocado (solo en la pestaña Equipo). */
   projectTeam: ProjectTeamView | null;
+  /** Crédito puente del proyecto enfocado (solo en la pestaña Financiación). */
+  bridge: BridgeQuote | null;
 }
 
 /** Estimación económica de un sitio antes de crear el proyecto (proyecto simulado sobre una copia del estado). */

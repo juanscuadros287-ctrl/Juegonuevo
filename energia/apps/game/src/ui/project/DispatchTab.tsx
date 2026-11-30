@@ -147,6 +147,7 @@ function DispatchBody({ d, v }: { d: ProjectDetail; v: PlantDispatchView }) {
         <Stat label={isStorage ? 'Precio de descarga' : 'Precio capturado'} value={usd(plan?.captureUsdMwh, 1)} hint={plan && plan.avgSpotUsdMwh > 0 ? `${fmtPct(plan.captureUsdMwh / plan.avgSpotUsdMwh, 0)} del spot medio` : 'US$/MWh'} tone={plan && plan.captureUsdMwh < plan.avgSpotUsdMwh * 0.85 ? 'warn' : undefined} />
         {isStorage || plan?.chargeUsdMwh ? <Stat label="Costo de la carga" value={usd(plan?.chargeUsdMwh, 1)} hint="US$/MWh comprado" /> : null}
         <Stat label={isStorage ? 'Uso de la batería' : 'Energía despachada'} value={fmtPct(plan?.genFrac ?? null, 0)} hint={plan?.curtailedFrac ? `vertida ${fmtPct(plan.curtailedFrac, 1)}` : 'de la disponible'} tone={plan && plan.curtailedFrac > 0.05 ? 'warn' : undefined} />
+        {v.forecastMonth && <Stat label={`Previsión · ${v.month.label}`} value={fmtMoney(v.forecastMonth.netUsd)} hint="ingreso neto del mes (sin fallas)" tone={v.forecastMonth.netUsd < 0 ? 'bad' : undefined} />}
         <Stat label="Ingresos 12 meses" value={fmtMoney(total12)} hint={`PPA ${fmtMoney(r12.ppaUsd)} · spot ${fmtMoney(r12.spotUsd)}`} />
       </div>
 
@@ -212,7 +213,9 @@ function DispatchBody({ d, v }: { d: ProjectDetail; v: PlantDispatchView }) {
                   {(isStorage || pp.chargeUsdMwh > 0) && <tr><td>Costo de la carga</td><td>{usd(plan?.chargeUsdMwh, 1)} → <b>{usd(pp.chargeUsdMwh, 1)}</b> US$/MWh</td></tr>}
                   {(pp.servicesFrac > 0 || (plan?.servicesFrac ?? 0) > 0) && <tr><td>Potencia en servicios</td><td>{fmtPct(plan?.servicesFrac ?? 0, 0)} → <b>{fmtPct(pp.servicesFrac, 0)}</b></td></tr>}
                   {(pp.curtailedFrac > 0 || (plan?.curtailedFrac ?? 0) > 0) && <tr><td>Vertimiento</td><td>{fmtPct(plan?.curtailedFrac ?? 0, 1)} → <b>{fmtPct(pp.curtailedFrac, 1)}</b></td></tr>}
-                  <tr><td>Reglas</td><td style={{ whiteSpace: 'normal', fontFamily: 'inherit' }}>{preview?.policyText}</td></tr>
+                  {v.forecastMonth && preview?.forecastMonth && <tr><td>Ingreso neto previsto del mes</td><td>{fmtMoney(v.forecastMonth.netUsd)} → <b>{fmtMoney(preview.forecastMonth.netUsd)}</b> {diff(v.forecastMonth.netUsd / 1e3, preview.forecastMonth.netUsd / 1e3, 0, ' k')}</td></tr>}
+                  <tr><td>Reglas</td><td style={{ whiteSpace: 'normal', fontFamily: 'inherit' }}>{preview?.candidate?.policyText ?? preview?.policyText}</td></tr>
+                  {preview?.candidate?.error && <tr><td colSpan={2} style={{ color: 'var(--bad)', whiteSpace: 'normal', fontFamily: 'inherit' }}>{preview.candidate.error}</td></tr>}
                 </tbody></table>
               )}
             </div>

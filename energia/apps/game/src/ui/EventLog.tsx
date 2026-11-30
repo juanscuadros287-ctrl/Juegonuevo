@@ -9,7 +9,7 @@ const SEV: Record<Severity, { color: string; label: string }> = {
   malo: { color: 'var(--bad)', label: 'Problemas' },
 };
 
-const LINK_LABELS: Record<string, string> = { market: 'Mercado', contracts: 'Contratos', research: 'I+D', competitors: 'Competidores', suppliers: 'Proveedores', countries: 'Países', catalog: 'Tecnologías', power: 'Mercado eléctrico', world: 'Mundo' };
+const LINK_LABELS: Record<string, string> = { market: 'Mercado', contracts: 'Contratos', research: 'I+D', competitors: 'Competidores', suppliers: 'Proveedores', countries: 'Países', catalog: 'Tecnologías', power: 'Mercado eléctrico', world: 'Mundo', company: 'Empresa' };
 
 export function EventLog() {
   const log = useUi((s) => s.log);

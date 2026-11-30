@@ -112,7 +112,7 @@ export class WorldMarks {
   /** Eventos activos con países (contorno + ícono). */
   setEvents(events: readonly WorldEventView[]) {
     const local = events.filter((e) => e.countries && e.countries.length);
-    const key = local.map((e) => `${e.uid}:${e.countries!.join('/')}`).join(',');
+    const key = local.map((e) => `${e.uid}:${e.countries!.join('/')}:${e.region ? `${e.region.lat},${e.region.lon}` : ''}`).join(',');
     if (key === this.eventKey) return;
     this.eventKey = key;
     for (const o of [...this.outlines.children]) { const l = o as THREE.LineSegments; l.geometry.dispose(); (l.material as THREE.Material).dispose(); l.removeFromParent(); }
@@ -126,7 +126,9 @@ export class WorldMarks {
       for (const code of e.countries!) {
         const shape = this.world.shapes.find((s) => s.code === code);
         if (shape) this.outlines.add(outline(shape, kindOf(e.kind).color, grave, 1.0022 + 0.0008 * (perCountry.get(code) ?? 0)));
-        const c = region(this.world, code, shape);
+        // zona afectada del motor (huracán, terremoto, inundación, sequía) en su país; si no, la región del país
+        const z = e.region && e.region.countryCode === code ? e.region : null;
+        const c = z ? { lat: z.lat, lon: z.lon, extentDeg: (2 * z.radiusKm) / 111 } : region(this.world, code, shape);
         if (!c) continue;
         // varios eventos en el mismo país: íconos uno al lado del otro
         const n = perCountry.get(code) ?? 0;
@@ -136,7 +138,7 @@ export class WorldMarks {
           halo.position.copy(lonLatToVec3(c.lon, c.lat, 1.004));
           halo.renderOrder = 1;
           this.group.add(halo);
-          this.halos.push({ sprite: halo, size: THREE.MathUtils.clamp((c.extentDeg * Math.PI) / 180 * 1.3, 0.05, 0.25), grave });
+          this.halos.push({ sprite: halo, size: THREE.MathUtils.clamp((c.extentDeg * Math.PI) / 180 * (z ? 1 : 1.3), z ? 0.015 : 0.05, 0.25), grave });
         }
         const pos = lonLatToVec3(c.lon + n * 2.2, c.lat, 1.014);
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: eventTexture(e), depthWrite: false }));

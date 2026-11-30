@@ -17,5 +17,7 @@ export const kindOf = (k: string) => KIND[k] ?? { label: k, color: '#94a3b8', gl
 const GLYPH: Record<string, string> = { huracan: '@', terremoto: '!', inundacion: '≈', sequia: '☼', guerra_regional: '×', pandemia: '+', crisis_petrolera: '$', huelga_nacional: '≡', devaluacion: '$' };
 export const glyphOf = (e: Pick<WorldEventView, 'id' | 'kind'>) => GLYPH[e.id] ?? kindOf(e.kind).glyph;
 
-/** Eventos graves: aviso grande y resaltado fuerte en el globo. */
-export const isGrave = (e: Pick<WorldEventView, 'id' | 'kind'>) => ['desastre', 'conflicto', 'salud'].includes(e.kind) || e.id === 'crisis_petrolera' || e.id === 'devaluacion';
+/** Eventos graves: aviso grande y resaltado fuerte en el globo. Usa la gravedad del motor (`WorldEventView.severity`,
+ * `events.yaml → gravedad`); sin ella, la regla por tipo de antes. */
+export const isGrave = (e: Pick<WorldEventView, 'id' | 'kind'> & { severity?: WorldEventView['severity'] }) =>
+  e.severity ? e.severity === 'grave' : ['desastre', 'conflicto', 'salud'].includes(e.kind) || e.id === 'crisis_petrolera' || e.id === 'devaluacion';
