@@ -9,11 +9,12 @@ import { LANG_LABEL, OFFICE_COLOR, OFFICE_ICON, officeName, roleColor, roleName 
 import type { RivalStaff } from '../../worker/protocol';
 
 const cmd = (c: Parameters<typeof sim.command>[0]) => sim.command(c);
+const NONE: RivalStaff[] = [];
 
 /** Mercado laboral por país (candidatos con costo e impacto) y personal de los competidores. */
 export function HireTab() {
   const labor = useUi((s) => s.views?.team?.labor);
-  const rivals = useUi((s) => s.views?.team?.rivalStaff ?? []);
+  const rivals = useUi((s) => s.views?.team?.rivalStaff ?? NONE);
   const home = useUi((s) => s.game?.company.homeCountry ?? 'PAN');
   const cash = useUi((s) => s.game?.company.cashUsd ?? 0);
   const [country, setCountry] = useState<string>('');
@@ -23,7 +24,9 @@ export function HireTab() {
   useEffect(() => { if (!country && labor?.countries.length) setCountry(labor.countries.some((c) => c.code === home) ? home : labor.countries[0].code); }, [labor?.countries.length, home]);
   if (!labor) return <Empty>Calculando…</Empty>;
   const ctry = labor.countries.find((c) => c.code === country);
-  const list = labor.candidates.filter((c) => (!country || c.countryCode === country) && (!role || c.role === role));
+  // los de mayor impacto hoy primero (mejora del puntaje de su área), luego por habilidad
+  const list = labor.candidates.filter((c) => (!country || c.countryCode === country) && (!role || c.role === role))
+    .sort((a, b) => (b.impact.scoreWith - b.impact.scoreNow) - (a.impact.scoreWith - a.impact.scoreNow) || b.skill - a.skill);
   const sel = list.find((c) => c.id === pick) ?? list[0];
   const roles = [...new Set(labor.candidates.map((c) => c.role))];
 

@@ -108,8 +108,8 @@ export function TopBar() {
       </button>
       <div className="row" style={{ gap: 4 }}>
         <button onClick={() => ui.set({ dialog: 'save' })} title="Guardar (⌘S)">Guardar</button>
-        <button onClick={() => ui.set({ dialog: 'load' })}>Cargar</button>
-        <button onClick={() => ui.set({ dialog: 'help' })} title="Ayuda y atajos (H)" data-nav="help">?</button>
+        <button className="topbar-extra" onClick={() => ui.set({ dialog: 'load' })}>Cargar</button>
+        <button className="topbar-extra" onClick={() => ui.set({ dialog: 'help' })} title="Ayuda y atajos (H)" data-nav="help">?</button>
         <button onClick={() => ui.set({ dialog: 'menu' })}>Menú</button>
       </div>
     </div>

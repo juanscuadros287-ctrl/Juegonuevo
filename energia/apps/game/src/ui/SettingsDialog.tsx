@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
+import { gameData } from '@voltaje/data';
 import { ui, useUi } from './store';
 import { settings, type Settings } from './settings';
 import { sound } from './sound';
@@ -35,7 +36,8 @@ export function SettingsDialog() {
         <div className="stat-label">Calidad gráfica</div>
         <div>
           <div className="row" style={{ gap: 4 }}>
-            <button className={st.texSize === 4096 ? 'active' : ''} onClick={() => settings.set({ texSize: 4096 })}>Texturas 4096 px</button>
+            <span className="dim small" style={{ marginRight: 4 }}>Texturas del globo</span>
+            <button className={st.texSize === 4096 ? 'active' : ''} onClick={() => settings.set({ texSize: 4096 })}>4096 px</button>
             <button className={st.texSize === 8192 ? 'active' : ''} onClick={() => settings.set({ texSize: 8192 })}>8192 px</button>
           </div>
           <label className="row small" style={{ marginTop: 6 }}><input type="checkbox" checked={st.antialias} onChange={(e) => settings.set({ antialias: e.target.checked })} /> Antialias (bordes suaves)</label>
@@ -49,7 +51,7 @@ export function SettingsDialog() {
           <div className="row" style={{ gap: 8, marginTop: 6 }}>
             <span className="dim small">Volumen</span>
             <input type="range" min={0} max={1} step={0.05} value={st.volume} disabled={!st.sound} onChange={(e) => settings.set({ volume: +e.target.value })} />
-            <span className="mono small" style={{ width: 36 }}>{Math.round(st.volume * 100)} %</span>
+            <span className="mono small" style={{ width: 46, whiteSpace: 'nowrap' }}>{Math.round(st.volume * 100)} %</span>
             <button disabled={!st.sound} onClick={() => sound.notify('good')}>Probar</button>
           </div>
         </div>
@@ -68,7 +70,8 @@ export function SettingsDialog() {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ['Espacio', 'Pausa / reanudar'], ['1 – 5', 'Velocidad (×1 = 1 día/s … ×8 = 30 días/s)'], ['+ / −', 'Acercar / alejar el globo'],
+  ['Espacio', 'Pausa / reanudar'],
+  [`1 – ${gameData.game.velocidades.length}`, `Velocidad (${gameData.game.velocidades.map((v) => `${v.etiqueta} = ${v.dias_por_segundo} d/s`).join(' · ')})`], ['+ / −', 'Acercar / alejar el globo'],
   ['P', 'Proyectos'], ['M', 'Mercado (licitaciones)'], ['C', 'Contratos'], ['I', 'Investigación (I+D)'], ['F', 'Finanzas'], ['E', 'Registro de eventos'],
   ['B', 'Empresa: resumen global'], ['G', 'Equipo'], ['U', 'Reputación'], ['O', 'Oficinas'],
   ['L', 'Mercado eléctrico'], ['W', 'Mundo'], ['X', 'Países y expansión'], ['T', 'Tecnologías'], ['R', 'Competidores'], ['V', 'Proveedores'],

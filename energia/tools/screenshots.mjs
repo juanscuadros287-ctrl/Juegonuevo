@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -26,7 +27,13 @@ await new Promise((res, rej) => {
 });
 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const fail = async (m) => { console.error('FALLO:', m); await browser.close(); server.kill(); process.exit(1); };
+// ante un fallo: captura de la pantalla en el directorio temporal del sistema (voltaje-fallo.png) y errores de consola
+const fail = async (m) => {
+  console.error('FALLO:', m);
+  if (errors.length) console.error(errors.join('\n'));
+  if (shared) await shared.screenshot({ path: join(tmpdir(), 'voltaje-fallo.png') }).then(() => console.error('Captura del fallo:', join(tmpdir(), 'voltaje-fallo.png'))).catch(() => {});
+  await browser.close(); server.kill(); process.exit(1);
+};
 const errors = [];
 
 // Una sola página para todo el recorrido: cargar el mundo y armar las texturas del globo en CPU (swiftshader)
@@ -43,6 +50,8 @@ async function newPage(width, height) {
   const page = await browser.newPage({ viewport: { width, height } });
   page.on('pageerror', (e) => errors.push(`[${page.viewportSize().width}] ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`[${page.viewportSize().width}] ${m.text()}`));
+  // ajustes de la prueba: sin guía (la Fase 6 la activa en «Nueva partida») y sin sonido
+  await page.addInitScript(() => { try { if (!localStorage.getItem('voltaje.ajustes')) localStorage.setItem('voltaje.ajustes', JSON.stringify({ tutorial: false, sound: false })); } catch { /* sin almacenamiento */ } });
   await page.goto(`http://localhost:${PORT}/?tex=4096&aa=0`);
   await page.getByText('Nueva partida').waitFor({ timeout: 30000 });
   await page.waitForTimeout(1200);
@@ -110,11 +119,14 @@ async function startProject(page, suffix) {
   await at1280(page, `11-estudios-1280.png`);
 }
 
-// SCREENS_ONLY=3 corre solo la parte de la Fase 3 (para iterar más rápido)
-const ONLY = process.env.SCREENS_ONLY ?? '';
+// SCREENS_ONLY=3 corre solo la parte de la Fase 3 (para iterar más rápido); también 4, 5 y 6, o varias separadas por comas
+// (p. ej. SCREENS_ONLY=1,3 / SCREENS_ONLY=4,5,6). Sin SCREENS_ONLY corre todo.
+const ONLY_LIST = (process.env.SCREENS_ONLY ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+/** ¿Corre la parte `n`? (sin SCREENS_ONLY, todas; la 1 incluye la Fase 2). */
+const runs = (n) => !ONLY_LIST.length || ONLY_LIST.includes(n);
 
 // ---------------------------------------------------------------- 1600×960: recorrido completo
-if (!ONLY) {
+if (runs('1')) {
   const page = await newPage(1600, 960);
   await shot(page, '01-menu.png');
   await page.getByText('Nueva partida').click();
@@ -275,7 +287,7 @@ async function armBid(page, suffix = '') {
   await shot(page, `31-oferta${suffix}.png`);
 }
 
-if (!ONLY || ONLY === '3') {
+if (runs('3')) {
   const page = await newPage(1600, 960);
   await newSeeded(page);
   // I+D: presupuesto y primera investigación
@@ -382,7 +394,7 @@ async function createAndClose(page, name) {
   await page.keyboard.press('Escape');
 }
 
-if (!ONLY || ONLY === '4') {
+if (runs('4')) {
   const page = await newPage(1600, 960);
   await page.getByText('Nueva partida').click();
   await page.getByText('Fundar empresa').click();
@@ -488,7 +500,7 @@ if (!ONLY || ONLY === '4') {
 // operación (≈ 4 años de juego) y un año más de historial. Los eventos del mundo se fuerzan con `__voltaje.worldEvent`.
 const P5_NODES = ['tec_baterias', 'mercado_regional', 'mercado_colombia', 'mercado_chile'];
 const BATTERY = { lat: -33.45, lon: -70.75 };
-if (!ONLY || ONLY === '5') {
+if (runs('5')) {
   const page = await newPage(1600, 960);
   await page.getByText('Nueva partida').click();
   await page.locator('form input[type=number]').fill('7');
@@ -621,6 +633,149 @@ if (!ONLY || ONLY === '5') {
   await page.getByTestId('revenue-sources').scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   await shot(page, '76-finanzas-fuentes.png');
+}
+
+// ---------------------------------------------------------------- Fase 6: empresa, equipo, reputación, oficinas, dificultad, guía, ayuda y ajustes
+// Atajo de prueba: I+D de Chile, presencia en Chile y caja en el JSON; tres proyectos por comando y el piloto automático
+// (≈ 2 años) para tener obras, historial de reputación y meses de equipo. Luego se juega con la UI: contratar, asignar
+// arrastrando, subir el salario, invertir en la comunidad y mejorar la oficina de Chile.
+if (runs('6')) {
+  const page = await newPage(1600, 960);
+  await page.getByText('Nueva partida').click();
+  await page.locator('form input[type=number]').fill('11');
+  if (await page.getByTestId('difficulty').count()) await page.locator('[data-difficulty=realista]').click().catch(() => {});
+  await page.getByTestId('guide-check').check();
+  await page.waitForTimeout(200);
+  await shot(page, '79-nueva-partida.png');
+  if (await page.getByTestId('difficulty').count()) await page.locator('[data-difficulty=normal]').click().catch(() => {});
+  await page.getByText('Fundar empresa').click();
+  await page.waitForTimeout(2500);
+  await page.getByTestId('tutorial').waitFor({ timeout: 5000 }).catch(() => fail('no apareció la guía de primeros pasos'));
+  await page.locator('[data-layer=ghi]').click();
+  await page.waitForTimeout(400);
+  const tut = await page.getByTestId('tutorial').textContent();
+  if (!/2\/6/.test(tut)) await fail('la guía no avanzó al elegir una capa: ' + tut);
+  await shot(page, '80-guia.png');
+  await page.getByRole('button', { name: 'Mapa base' }).click();
+  await page.keyboard.press('h');
+  await page.getByTestId('help-dialog').waitFor();
+  await shot(page, '81-ayuda.png');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Menú', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajustes' }).click();
+  await page.getByTestId('settings-dialog').waitFor();
+  await shot(page, '82-ajustes.png');
+  await page.getByTestId('tutorial-toggle').uncheck();
+  await page.keyboard.press('Escape');
+
+  const file = JSON.parse(await page.evaluate(() => window.__voltaje.saveText()));
+  const st = file.state;
+  for (const n of ['tec_baterias', 'mercado_regional', 'mercado_colombia', 'mercado_chile']) if (!st.business.research.completed.includes(n)) st.business.research.completed.push(n);
+  st.business.presence = { ...(st.business.presence ?? {}), CHL: { status: 'activa', level: 'representante', requestedTick: st.tick, readyTick: st.tick, setupCostUsd: 0, monthlyCostUsd: 0 } };
+  st.company.cashUsd = 4e7;
+  await page.evaluate((t) => window.__voltaje.loadText(t), JSON.stringify(file));
+  await page.waitForTimeout(1800);
+  await page.evaluate(({ a, b }) => {
+    window.__voltaje.command({ type: 'createProject', techId: 'solar_fv', mw: 20, ...a });
+    window.__voltaje.command({ type: 'createProject', techId: 'baterias', mw: 40, ...b });
+  }, { a: SITE, b: BATTERY });
+  await page.waitForTimeout(1000);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__voltaje.autopilot(760, 0));
+  await page.waitForFunction(() => /2028/.test(document.querySelector('[data-testid=date]')?.textContent ?? ''), null, { timeout: 60000 }).catch(() => fail('el piloto automático no avanzó'));
+  await page.waitForTimeout(1200);
+
+  // resumen global
+  await key(page, 'b', 'company-window');
+  await page.getByTestId('company-overview').waitFor({ timeout: 5000 }).catch(() => fail('sin resumen global'));
+  await page.waitForTimeout(500);
+  await shot(page, '83-empresa-resumen.png');
+  await at1280(page, '83-empresa-resumen-1280.png');
+
+  // mercado laboral: contratar al candidato de mayor impacto en Panamá (la tabla los ordena así)
+  await tab(page, 'contratar');
+  await page.getByTestId('candidates').waitFor({ timeout: 5000 }).catch(() => fail('sin candidatos'));
+  await page.locator('[data-candidate]').first().click();
+  await page.waitForTimeout(300);
+  await shot(page, '86-mercado-laboral.png');
+  await page.getByTestId('candidate-card').getByRole('button', { name: 'Contratar' }).click();
+  await page.getByTestId('candidate-card').getByRole('button', { name: 'Confirmar' }).click();
+  await page.waitForTimeout(700);
+  await page.locator('[data-view=competidores]').click();
+  await page.waitForTimeout(300);
+  await shot(page, '87-personal-competidores.png');
+
+  // equipo: plantilla con la persona nueva, subir el salario y asignar arrastrando
+  await tab(page, 'equipo');
+  await page.getByTestId('staff-table').waitFor();
+  const rows = await page.locator('[data-employee]').count();
+  if (rows < 3) await fail(`la contratación no quedó en la plantilla (${rows} personas)`);
+  await page.locator('[data-employee]').first().click();
+  await page.getByRole('button', { name: 'Mercado +5 %' }).click();
+  await page.getByTestId('apply-salary').click();
+  await page.waitForTimeout(600);
+  await page.locator('.window-body').evaluate((e) => { e.scrollTop = 0; });
+  await page.waitForTimeout(200);
+  await shot(page, '84-equipo.png');
+  await at1280(page, '84-equipo-1280.png');
+  await page.locator('[data-view=asignacion]').click();
+  await page.getByTestId('assign-board').waitFor();
+  const target = page.locator('[data-drop]:not([data-drop="@oficina"])').first();
+  const chip = page.locator('[data-drop="@oficina"] [data-chip]').first();
+  if (await chip.count() && await target.count()) {
+    await chip.dragTo(target);
+    await page.waitForTimeout(800);
+    const assigned = await target.locator('[data-chip]').count();
+    if (!assigned) await fail('arrastrar no asignó a la persona al proyecto');
+  }
+  await shot(page, '85-asignacion.png');
+
+  // reputación: inversión social en Panamá
+  await tab(page, 'reputacion');
+  await page.getByTestId('rep-countries').waitFor();
+  await page.getByTestId('invest-card').getByRole('button', { name: 'Invertir' }).click();
+  await page.getByTestId('invest-card').getByRole('button', { name: 'Confirmar' }).click();
+  await page.waitForTimeout(700);
+  const causes = await page.getByTestId('rep-causes').textContent();
+  if (!/inversión social/i.test(causes)) await fail('la inversión social no aparece en las causas');
+  await shot(page, '88-reputacion.png');
+
+  // oficinas: mejorar la de Chile a oficina local
+  await tab(page, 'oficinas');
+  await page.locator('[data-office=CHL]').waitFor();
+  const up = page.locator('[data-office=CHL]').getByRole('button', { name: 'Mejorar' });
+  if (await up.isEnabled()) {
+    await up.click();
+    await page.locator('[data-office=CHL]').getByRole('button', { name: 'Confirmar' }).click();
+    await page.waitForTimeout(700);
+    const oc = await page.locator('[data-office=CHL]').textContent();
+    if (!/Mejorando/.test(oc)) await fail('la mejora de la oficina de Chile no empezó: ' + oc.slice(0, 200));
+  } else console.log('Oficina de Chile: mejora bloqueada');
+  await shot(page, '89-oficinas.png');
+
+  // equipo del proyecto
+  await key(page, 'p', 'projects-panel');
+  await page.locator('[data-project=P1]').click();
+  await page.getByTestId('project-window').waitFor();
+  await tab(page, 'equipo');
+  await page.getByTestId('project-team').waitFor({ timeout: 5000 }).catch(() => fail('sin pestaña Equipo del proyecto'));
+  await page.waitForTimeout(400);
+  await shot(page, '91-proyecto-equipo.png');
+  await page.keyboard.press('Escape');
+
+  // oficinas en el globo
+  await page.evaluate(() => window.__voltaje.flyTo(-8, -76, 2.6, 0.1));
+  await page.waitForTimeout(1400);
+  const offs = await page.evaluate(() => window.__voltaje.officeScreenPos());
+  if (offs.length < 2) await fail('faltan oficinas en el globo: ' + JSON.stringify(offs));
+  await shot(page, '90-oficinas-globo.png');
+  // Chile (en Panamá el rombo de una oportunidad puede quedar encima y gana el clic)
+  const chl = offs.find((o) => o.code === 'CHL')?.screen;
+  if (chl) {
+    await page.mouse.click(chl.x, chl.y);
+    await page.getByTestId('offices-tab').waitFor({ timeout: 3000 }).catch(() => fail('el ícono de la oficina no abrió Oficinas'));
+  }
+  console.log('Fase 6:', await page.getByTestId('date').textContent(), '· personas:', rows);
 }
 
 if (errors.length) await fail('errores en consola:\n' + errors.join('\n'));

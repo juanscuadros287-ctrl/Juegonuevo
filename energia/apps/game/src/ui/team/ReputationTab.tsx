@@ -11,9 +11,10 @@ import type { ReputationView } from '../../worker/protocol';
 /** Reputación por eje (gobierno y comunidades por país, clientes global), historial, causas, efectos e inversión social. */
 export function ReputationTab() {
   const rep = useUi((s) => s.views?.team?.reputation);
+  const home = useUi((s) => s.game?.company.homeCountry ?? 'PAN');
   const [country, setCountry] = useState<string>('');
   if (!rep) return <Empty>Calculando…</Empty>;
-  const sel = rep.countries.find((c) => c.code === country) ?? rep.countries[0];
+  const sel = rep.countries.find((c) => c.code === (country || home)) ?? rep.countries[0];
   return (
     <div data-testid="reputation-tab">
       <div className="stats-row">
@@ -25,14 +26,20 @@ export function ReputationTab() {
       <div className="split">
         <div className="split-main">
           <Section title="Por país" right={<span className="dim small">0–100 · neutral ≈ 40–60 · vuelve despacio hacia 40</span>}>
+            <div className="scroll-x">
             <table className="grid-table" data-testid="rep-countries">
-              <thead><tr><th>País</th><th>Gobierno</th><th>Comunidades</th><th className="num">Permisos sociales</th><th className="num">Conflictos</th><th className="num">Spread banca desarrollo</th><th className="num">Licitación pública / privada</th><th className="num">Invitación/mes</th></tr></thead>
+              <thead><tr><th>País</th><th>Gobierno</th><th>Comunidades</th>
+                <th className="num" title="Aprobación de permisos sociales (consulta, tierras, participación)">Perm. sociales</th>
+                <th className="num" title="Probabilidad de conflictos comunitarios en obra">Conflictos</th>
+                <th className="num" title="Spread de la banca de desarrollo">Spread BD</th>
+                <th className="num" title="Reputación que cuenta en licitaciones públicas / solicitudes privadas">Licit. púb. / priv.</th>
+                <th className="num" title="Probabilidad mensual de una invitación directa">Invit./mes</th></tr></thead>
               <tbody>
                 {rep.countries.map((c) => (
                   <tr key={c.code} className={`clickable ${sel?.code === c.code ? 'selected' : ''}`} onClick={() => setCountry(c.code)} data-rep-country={c.code}>
                     <td><b>{c.name}</b></td>
-                    <td style={{ minWidth: 110 }}><RepBar v={c.gobierno} color={AXIS_COLOR.gobierno} /></td>
-                    <td style={{ minWidth: 110 }}><RepBar v={c.comunidad} color={AXIS_COLOR.comunidad} /></td>
+                    <td style={{ minWidth: 96 }}><RepBar v={c.gobierno} color={AXIS_COLOR.gobierno} /></td>
+                    <td style={{ minWidth: 96 }}><RepBar v={c.comunidad} color={AXIS_COLOR.comunidad} /></td>
                     {c.effects ? <>
                       <td className="num mono" style={{ color: tc(multTone(c.effects.socialPermitApproval, true)) }}>{fmtMult(c.effects.socialPermitApproval)}</td>
                       <td className="num mono" style={{ color: tc(multTone(c.effects.conflictFactor, false)) }}>{fmtMult(c.effects.conflictFactor)}</td>
@@ -44,11 +51,12 @@ export function ReputationTab() {
                 ))}
               </tbody>
             </table>
+            </div>
             <div className="dim small" style={{ marginTop: 6 }}>Las invitaciones directas (solicitudes privadas solo para ti) exigen oficina local o sede y reputación combinada (70 % clientes + 30 % gobierno) sobre 50.</div>
           </Section>
           <HistoryChart rep={rep} code={sel?.code} />
         </div>
-        <div className="side-card" style={{ width: 380 }}>
+        <div className="side-card" style={{ width: 340 }}>
           {sel && <InvestCard code={sel.code} name={sel.name} comunidad={sel.comunidad} />}
           <div className="stat-label" style={{ margin: '14px 0 6px' }}>Causas recientes</div>
           <div className="scroll" style={{ maxHeight: 420 }} data-testid="rep-causes">

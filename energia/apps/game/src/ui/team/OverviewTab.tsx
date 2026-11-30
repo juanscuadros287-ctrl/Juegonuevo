@@ -13,7 +13,7 @@ export function OverviewTab() {
   const ov = useUi((s) => s.views?.team?.overview);
   const rep = useUi((s) => s.views?.team?.reputation);
   const offices = useUi((s) => s.views?.team?.offices);
-  const rivals = useUi((s) => s.views?.business?.competitors.competitors ?? []);
+  const rivals = useUi((s) => s.views?.business?.competitors.competitors ?? NO_RIVALS);
   const techKey = ov ? JSON.stringify(ov.mwByTech) : '';
   const techOpt = useMemo(() => {
     if (!ov) return null;
@@ -132,6 +132,7 @@ function RepCell({ v }: { v: number }) {
   return <span style={{ color: t ? `var(--${t})` : undefined }}>{fmtNum(v, 0)}</span>;
 }
 
+const NO_RIVALS: never[] = [];
 const total = (m: { operating: Record<string, number>; construction: Record<string, number>; development: Record<string, number> }, t: string) =>
   (m.operating[t] ?? 0) + (m.construction[t] ?? 0) + (m.development[t] ?? 0);
 

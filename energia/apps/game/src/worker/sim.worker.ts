@@ -356,6 +356,8 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
         snapshot();
       }
       if (state && m.op === 'autopilot') {
+        // los comandos aún en cola (p. ej. proyectos recién creados) se aplican antes del piloto
+        if (pending.length && gridReady) { applyCommands(state, pending, ctx); pending = []; cmdSeq++; }
         runAutopilot(state, ctx, m.maxDays ?? 2400, m.extraDays ?? 120);
         snapshot();
       }

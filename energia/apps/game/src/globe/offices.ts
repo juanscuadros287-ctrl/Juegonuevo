@@ -54,7 +54,7 @@ export class OfficeMarks {
 
   private frame = (_dt: number, cam: THREE.PerspectiveCamera) => {
     const d = cam.position.length();
-    const s = THREE.MathUtils.clamp(0.03 * (d / 2.2), 0.014, 0.06);
+    const s = THREE.MathUtils.clamp(0.026 * (d / 2.2), 0.009, 0.055);
     for (const it of this.items) it.sprite.scale.setScalar(it.level === 'sede' ? s * 1.2 : it.level === 'oficina' ? s : s * 0.8);
   };
 
@@ -67,7 +67,8 @@ export class OfficeMarks {
       const shape = this.world.shapes.find((s) => s.code === m.code);
       const c = region(this.world, m.code, shape);
       if (!c) continue;
-      const pos = lonLatToVec3(c.lon, c.lat - Math.max(0.8, c.extentDeg * 0.22), 1.012);
+      // al oeste del centro (los íconos de eventos se ubican del centro hacia el este)
+      const pos = lonLatToVec3(c.lon - Math.max(1.2, c.extentDeg * 0.18), c.lat, 1.012);
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: officeTexture(m.level, m.upgrading), depthWrite: false }));
       sprite.position.copy(pos);
       sprite.renderOrder = 3;

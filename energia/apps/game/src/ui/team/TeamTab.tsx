@@ -77,6 +77,7 @@ function AreaGrid({ team }: { team: TeamOverview }) {
   );
 }
 
+const NO_PROJECTS: never[] = [];
 const tone = (t: 'good' | 'bad' | undefined) => (t ? `var(--${t})` : undefined);
 
 function StaffTable({ list, sel, onPick }: { list: EmployeeView[]; sel?: string; onPick: (id: string) => void }) {
@@ -107,15 +108,20 @@ function HistoryChart({ team }: { team: TeamOverview }) {
     const h = team.history.slice(-36);
     if (h.length < 2) return null;
     const o = baseOption(h.map((x) => monthLabel(x.year, x.month))) as Record<string, unknown>;
+    const maxN = Math.max(1, ...h.map((x) => x.headcount));
     return {
       ...o,
-      grid: { left: 40, right: 56, top: 30, bottom: 26 },
-      yAxis: [{ type: 'value', min: 0, max: 100, splitLine: { lineStyle: { color: CHART.grid } }, axisLabel: { color: CHART.text } }, { type: 'value', splitLine: { show: false }, axisLabel: { color: CHART.text, formatter: (v: number) => fmtMoney(v).replace('US$ ', '') } }],
-      tooltip: { ...(o.tooltip as object), valueFormatter: (v: unknown) => (typeof v === 'number' ? (v > 200 ? fmtMoney(v) : fmtNum(v, 0)) : String(v)) },
+      grid: { left: 40, right: 60, top: 30, bottom: 26 },
+      yAxis: [
+        { type: 'value', min: 0, max: 100, splitLine: { lineStyle: { color: CHART.grid } }, axisLabel: { color: CHART.text } },
+        { type: 'value', min: 0, splitLine: { show: false }, axisLabel: { color: CHART.text, formatter: (v: number) => fmtMoney(v).replace('US$ ', '') } },
+        { type: 'value', min: 0, max: maxN * 2.2, show: false },
+      ],
+      tooltip: { ...(o.tooltip as object), valueFormatter: undefined },
       series: [
-        { name: 'Moral media', type: 'line', symbol: 'none', data: h.map((x) => Math.round(x.avgMorale)), itemStyle: { color: CHART.good } },
-        { name: 'Personas', type: 'line', step: 'end', symbol: 'none', data: h.map((x) => x.headcount), itemStyle: { color: CHART.info } },
-        { name: 'Costo mensual', type: 'bar', yAxisIndex: 1, data: h.map((x) => Math.round(x.costUsd)), itemStyle: { color: CHART.accent, opacity: 0.35 } },
+        { name: 'Personas', type: 'bar', yAxisIndex: 2, data: h.map((x) => x.headcount), itemStyle: { color: CHART.info, opacity: 0.35 }, barMaxWidth: 14, tooltip: { valueFormatter: (v: unknown) => `${v} persona(s)` } },
+        { name: 'Moral media', type: 'line', symbol: 'none', data: h.map((x) => Math.round(x.avgMorale)), itemStyle: { color: CHART.good }, lineStyle: { width: 2 } },
+        { name: 'Costo mensual', type: 'line', yAxisIndex: 1, symbol: 'none', data: h.map((x) => Math.round(x.costUsd)), itemStyle: { color: CHART.accent }, tooltip: { valueFormatter: (v: unknown) => fmtMoney(Number(v)) } },
       ],
     };
   }, [key]);
@@ -123,7 +129,7 @@ function HistoryChart({ team }: { team: TeamOverview }) {
 }
 
 function EmployeeCard({ e }: { e: EmployeeView }) {
-  const projects = useUi((s) => s.views?.projects ?? []);
+  const projects = useUi((s) => s.views?.projects ?? NO_PROJECTS);
   const active = projects.filter((p) => p.active);
   const [salary, setSalary] = useState(Math.round(e.salaryUsdMonth));
   const [assign, setAssign] = useState<string[]>(e.assignment.kind === 'proyectos' ? e.assignment.projects.map((p) => p.id) : []);
@@ -158,8 +164,8 @@ function EmployeeCard({ e }: { e: EmployeeView }) {
 
       <div className="stat-label" style={{ margin: '12px 0 4px' }}>Salario mensual</div>
       <div className="row" style={{ gap: 6 }}>
-        <input type="number" value={salary} step={50} min={0} onChange={(ev) => setSalary(Math.max(0, Math.round(+ev.target.value || 0)))} data-testid="salary-input" />
-        <button onClick={() => setSalary(Math.round(e.marketUsdMonth * 1.05))} title="Mercado + 5 %">Mercado +5 %</button>
+        <input type="number" value={salary} step={50} min={0} style={{ flex: 1, minWidth: 0 }} onChange={(ev) => setSalary(Math.max(0, Math.round(+ev.target.value || 0)))} data-testid="salary-input" />
+        <button style={{ whiteSpace: 'nowrap' }} onClick={() => setSalary(Math.round(e.marketUsdMonth * 1.05))} title="Salario de mercado + 5 %">Mercado +5 %</button>
         <button className="primary" disabled={salary === Math.round(e.salaryUsdMonth)} onClick={() => cmd({ type: 'setSalary', employeeId: e.id, salaryUsdMonth: salary })} data-testid="apply-salary">Aplicar</button>
       </div>
       <div className="dim small" style={{ marginTop: 3 }}>Mercado {fmtMoney(e.marketUsdMonth)} · nuevo {fmtMult(salary / Math.max(1, e.marketUsdMonth), 0)} vs mercado. La moral sube con el sueldo y baja con la sobrecarga.</div>
