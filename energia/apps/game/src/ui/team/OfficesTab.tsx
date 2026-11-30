@@ -52,7 +52,7 @@ function OfficeCard({ o, gov }: { o: OfficeView; gov?: number }) {
       </div>
       <div className="row small" style={{ gap: 6, margin: '8px 0 2px' }}><span className="dim">Personal</span><span className="spacer" /><span className="mono">{o.staff} / {o.capacity}</span></div>
       <Bar value={o.capacity ? o.staff / o.capacity : 0} color={o.staff >= o.capacity ? 'var(--warn)' : 'var(--good)'} height={4} />
-      <table className="kv" style={{ marginTop: 8 }}><tbody>
+      <table className="kv kv-wrap" style={{ marginTop: 8 }}><tbody>
         <tr><td>Costo mensual</td><td>{fmtMoney(o.monthlyCostUsd)}</td></tr>
         <tr><td>Costo de desarrollo</td><td style={{ color: o.effects.devCostMult < 0.999 ? 'var(--good)' : o.effects.devCostMult > 1.001 ? 'var(--bad)' : undefined }}>{fmtMult(o.effects.devCostMult)}</td></tr>
         <tr><td>Reputación con el gobierno</td><td>{gov !== undefined ? fmtNum(gov, 0) : '—'}{o.effects.governmentRepPerMonth ? ` (+${fmtNum(o.effects.governmentRepPerMonth, 1)}/mes)` : ''}</td></tr>

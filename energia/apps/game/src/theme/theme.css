@@ -362,3 +362,6 @@ i.dot { display: inline-block; width: 7px; height: 7px; border-radius: 4px; flex
   .split > .side-card { position: static; width: 100% !important; }
   .office-levels { grid-template-columns: 1fr; }
 }
+/* tabla clave-valor en tarjetas angostas: la etiqueta no se parte palabra a palabra y el valor puede ir en dos líneas */
+table.kv.kv-wrap td:first-child { white-space: nowrap; padding-right: 10px; }
+table.kv.kv-wrap td:last-child { white-space: normal; }

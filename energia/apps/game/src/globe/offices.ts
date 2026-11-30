@@ -55,7 +55,7 @@ export class OfficeMarks {
   private frame = (_dt: number, cam: THREE.PerspectiveCamera) => {
     const d = cam.position.length();
     const s = THREE.MathUtils.clamp(0.026 * (d / 2.2), 0.009, 0.055);
-    for (const it of this.items) it.sprite.scale.setScalar(it.level === 'sede' ? s * 1.2 : it.level === 'oficina' ? s : s * 0.8);
+    for (const it of this.items) it.sprite.scale.setScalar(it.level === 'sede' ? s * 1.2 : it.level === 'oficina' ? s : s * 0.9);
   };
 
   set(marks: readonly OfficeMark[]) {

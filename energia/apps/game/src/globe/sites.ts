@@ -31,6 +31,7 @@ export class SiteLayer {
   /** Clic en una planta de un competidor. */
   onPickRival: (competitorId: string) => void = () => {};
   private rivalOwner = new Map<string, string>();
+  private camDir = new THREE.Vector3();
   /** Trazados de líneas e interconexiones (proyectos y ruta prevista del diálogo). */
   private routes: RouteLayer;
   /** Ruta prevista del diálogo «Desarrollar» (se dibuja con los proyectos). */
@@ -54,7 +55,13 @@ export class SiteLayer {
     // la luz direccional sigue a la cámara, como el sol del shader del globo
     this.sun?.position.copy(cam.position).normalize().add(new THREE.Vector3(0.35, 0.45, 0)).multiplyScalar(5);
     this.routes.frame(cam);
+    // rendimiento con muchas plantas: las del otro lado del globo no se dibujan ni se animan (menos draw calls)
+    this.camDir.copy(cam.position).normalize();
+    const horizon = 1 / Math.max(1.0001, cam.position.length());
     for (const e of this.entries.values()) {
+      const facing = e.pos.dot(this.camDir) > horizon - 0.08;
+      e.visual.object.visible = facing;
+      if (!facing) continue;
       e.visual.setCameraDistance(cam.position.distanceTo(e.pos));
       e.visual.animate(dt);
     }

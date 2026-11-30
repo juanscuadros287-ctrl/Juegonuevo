@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "Voltaje", "width": 1600, "height": 960, "minWidth": 1200, "minHeight": 720, "resizable": true, "fullscreen": false }
+      { "title": "Voltaje", "width": 1600, "height": 960, "minWidth": 1200, "minHeight": 720, "resizable": true, "fullscreen": false, "center": true, "dragDropEnabled": false }
     ],
     "security": { "csp": null }
   },
