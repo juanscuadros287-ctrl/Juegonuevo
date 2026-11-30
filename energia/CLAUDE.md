@@ -10,6 +10,7 @@ Juego independiente de Dinastía (el juego Godot de la raíz del repo). Vive en 
 - **Fase 5 (motor) lista**: mercado eléctrico horario por país (merit order con días tipo, clima/El Niño, capacidad y servicios), despacho de plantas con reglas configurables, PPA en bloque/financiero, permisos para operar, eventos del mundo (crisis, guerras, pandemias, desastres, elecciones, regulación, avances), seguros, valoración merchant del comprador (balance de la IA otra vez < 6×). Detalle en `docs/MOTOR_FASE5.md`. Siguiente: UI de la Fase 5.
 - **Fase 5 (UI) lista**: ventana Mercado eléctrico (curva de oferta, 48 h tipo, previsión P10–P90, historial, parque, capacidad y servicios, comparativa), pestañas Despacho y venta (reglas con vista previa, perfil horario, ingresos por fuente, terminar/buscar PPA con modalidad) y Seguro, ventana Mundo (eventos, gobiernos, regulación) con avisos de eventos graves, oportunidades y eventos en el globo, cuota histórica, `eligibleProjects`, ingresos por fuente en Finanzas. Detalle en `docs/UI.md`. Siguiente: Fase 6.
 - **Fase 6 (motor) lista**: equipo (10 roles, mercado laboral por país, salarios/cargas/indemnizaciones, moral y rotación, ofertas entre empresas, capacitación) con efectos acotados en permisos, estudios, pozos, obra, financiamiento, ofertas, PPA y O&M; reputación por eje (clientes global, gobierno y comunidad por país) con causas, conflictos y accidentes de obra, invitaciones directas; oficinas (representante → oficina local → sede regional); IA con equipo; balance global con arnés de estrategias (`npm run balance`). Detalle en `docs/MOTOR_FASE6.md` y `docs/BALANCE.md`. Siguiente: UI de la Fase 6.
+- **Fase 6 (UI) lista**: ventana Empresa (B) con resumen global (países, MW por tecnología, patrimonio, ranking), Equipo (G: plantilla, salario vs mercado, moral, riesgo de renuncia, carga, aporte por proyecto, selector y tablero de asignación por arrastre, salario, capacitación, despido), Mercado laboral (candidatos con impacto, personal de competidores), Reputación (U: por eje y país, historial, causas, efectos, inversión social), Oficinas (O: niveles, mejora/reducción, íconos en el globo); pestaña Equipo del proyecto; dificultad en «Nueva partida» (tolerante: sin `dificultades` no aparece); guía de primeros pasos, ayuda (H), ajustes (texturas, antialias, sonido, guía), sonido WebAudio; instantáneas livianas del worker; README. Detalle en `docs/UI.md`.
 - **Fase 4 (UI) lista**: desarrollar cualquiera de las 20 tecnologías (disponibilidad por I+D/país/sitio, vista previa por modo económico, punto final de líneas en el globo con la ruta dibujada), `visualKind` en el globo (propias y de la IA), trazados de líneas, países resaltados por presencia/desbloqueo, ventana Tecnologías (catálogo y LCOE por país), ventana Países (lista, ficha con moneda, mercado, grafo de permisos con ruta crítica, abrir/cerrar presencia, combustibles), eventos y finanzas nuevas. Detalle en `docs/UI.md`. Siguiente: Fase 5.
 - **Fase 3 (UI) lista**: Mercado (oportunidades, armar oferta con cotización y puntaje, mis ofertas y resultados con ranking), Contratos (obligaciones, asignar proyecto), I+D (árbol con prerrequisitos, presupuesto, cola), Competidores (tabla, fichas, gráfica, plantas en el globo), Proveedores (catálogo, índices), inversores/logística en Construcción, `previewFinancing`, perfil estacional, `stageProgress`. Detalle en `docs/UI.md`.
 - **Fase 2 (UI) lista**: desarrollar en un sitio, panel y detalle de proyectos (Gantt, estudios, permisos, PPA, financiación, construcción, operación, viabilidad), finanzas de la empresa, registro de eventos, quiebra, sitios 3D en el globo. Detalle en `docs/UI.md`.
@@ -22,7 +23,7 @@ Juego independiente de Dinastía (el juego Godot de la raíz del repo). Vive en 
 | `npm test` | pruebas del motor y de los datos (Vitest) |
 | `npm run typecheck` | TypeScript estricto |
 | `npm run balance` | reporte de balance (estrategias automáticas × semillas, 15 años; ver docs/BALANCE.md) |
-| `npm run build && npm run screens` | prueba de humo de la UI + capturas en `docs/capturas/` |
+| `npm run build && npm run screens` | prueba de humo de la UI + capturas en `docs/capturas/` (todo ≈ 5 min; en dos partes < 4 min: `npm run screens:a` y `npm run screens:b`) |
 | `npm run resources` | regenera la grilla de recursos |
 | `npm run mac` | `.dmg` Apple Silicon (solo en macOS; también lo hace GitHub Actions) |
 
@@ -57,6 +58,9 @@ apps/game       Vite + React + Three.js
                 world/ = Fase 4: países (ficha, grafo de permisos, combustibles) y catálogo de tecnologías; tech.ts = íconos/modos;
                 power/ = Fase 5: mercado eléctrico, mundo, avisos; project/DispatchTab + InsuranceTab; globe/worldMarks.ts = oportunidades y eventos en el globo
   globe/        (Fase 4) routes.ts = trazados de líneas (createTransmissionLine radial); countries.ts = contornos por presencia/desbloqueo
+  ui/           (Fase 6) team/ = ventana Empresa (resumen global, equipo, mercado laboral, reputación, oficinas); project/TeamTabProject;
+                settings.ts (ajustes en localStorage), sound.ts (WebAudio), SettingsDialog.tsx (ajustes y ayuda), Tutorial.tsx (guía)
+  globe/        (Fase 6) offices.ts = íconos de oficinas por nivel
   storage/      partidas en IndexedDB + exportar/importar .json
   theme/        theme.ts (colores del globo) y theme.css (UI): el estilo se cambia aquí
   src-tauri/    envoltorio nativo de Mac
@@ -137,6 +141,9 @@ Reglas:
 | 2026-11-11 | UI Fase 4: líneas = subestación en el origen + trazado de gran círculo con torres según el avance; punto final con un segundo clic (`ui.pickingRoute`). Doble clic en un país con datos → su ficha. |
 | 2026-11-14 | UI Fase 5: Mercado eléctrico (L) y Mundo (W) en «Más ▾»; chip «Mundo» en la barra (ENSO + nº de eventos, rojo si hay graves). Vistas de mercado/mundo solo con su ventana; despacho solo en las pestañas que lo usan; vista previa de la política sobre una copia superficial del estado. |
 | 2026-11-14 | UI Fase 5: prueba de humo con un piloto automático de prueba en el worker (`worker/devPilot.ts`, mismos comandos que la UI) para tener plantas en operación; eventos forzados con `triggerWorldEvent` (gancho de prueba, no es un comando). |
+| 2026-11-30 | UI Fase 6: una sola ventana Empresa con pestañas (B/G/U/O) en lugar de cuatro ventanas; vistas por pestaña con caché por (día, comandos); el worker envía la partida sin `market` ni `competitors` (la UI solo usa vistas para eso). |
+| 2026-11-30 | UI Fase 6: ajustes del jugador en `localStorage` (no en la partida); la URL `?tex=`/`?aa=` manda sobre la calidad guardada. Sonido solo WebAudio. |
+| 2026-11-30 | Prueba de humo en dos partes (`SCREENS_ONLY=1,3` y `4,5,6`), cada una < 4 min; juntas ≈ 5 min. |
 | 2026-11-11 | Prueba de humo Fase 4 con atajo de prueba (I+D y caja editados en el JSON de la partida vía `__voltaje.saveText/loadText`), como en las pruebas del motor; total ≈ 3 min. |
 
 ## Pendientes conocidos
@@ -162,6 +169,9 @@ Reglas:
 - UI Fase 5: `PlantDispatchView` no trae la severidad de los eventos ni `WorldEventView.severity`: la UI decide «grave» por tipo (`ui/power/worldLabels.ts`). Pedidos al motor: severidad en `WorldEventView`, `nombre` del evento en el `SimEvent` `worldEvent`, ingresos por fuente en `PlantDispatchView` para la previsión del mes (hoy solo el plan), ubicación/región de los eventos (hoy el centro del país), y si `selectPlantDispatch` pudiera aceptar una política sin copiar el estado.
 - UI Fase 5: los halos de eventos en el globo usan el centro del polígono más grande del país (Chile queda en el centro-sur); los contornos son líneas de 1 px.
 - Fase 6: la UI debe usar `selectLaborMarket`, `selectTeam`, `selectProjectTeam`, `selectWorkload`, `selectReputation`, `selectOffices`, `selectCompanyOverview`; comandos `hireCandidate`, `fireEmployee`, `assignEmployee`, `setSalary`, `trainEmployee`, `poachEmployee`, `upgradeOffice`, `downgradeOffice`, `investInCommunity`. Eventos `employeeQuit`, `reputationChanged`, `directInvitation`, `communityConflict`, `constructionAccident`.
+- UI Fase 6: el selector de dificultad aparece solo cuando el motor exponga `gameData.game.dificultades` y `createNewGame(…, { difficultyId })` (contrato acordado; el código ya lo envía). Captura `79-nueva-partida.png` sin el selector hasta entonces.
+- UI Fase 6: el `.dmg` con `dragDropEnabled: false` no se probó en una Mac; verificar el tablero de asignación (arrastrar) y que las partidas persistan en la app.
+- UI Fase 6: el perfil público del personal rival lo arma el worker (`rivalStaff`); convendría un selector del motor.
 - Fase 6: balance con bots que usan las reglas de la IA: ≈ la mitad de las partidas de desarrollador pequeño fracasa (ver docs/BALANCE.md); k de efectos, salarios e indemnizaciones aproximados (`supuesto`).
 
 ## Preferencias del usuario

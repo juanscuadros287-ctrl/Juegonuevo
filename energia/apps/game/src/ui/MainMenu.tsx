@@ -55,7 +55,7 @@ export function MainMenu() {
           <form style={{ display: 'grid', gap: 10 }} onSubmit={(e) => {
             e.preventDefault();
             if (name.trim().length < 2) return;
-            settings.set({ tutorial: guide });
+            settings.set(guide ? { tutorial: true, tutorialDone: [] } : { tutorial: false });
             ui.set({ tutorial: guide });
             startNewGame(name, seed, chosen?.id);
           }}>

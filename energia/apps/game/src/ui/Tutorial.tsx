@@ -33,7 +33,7 @@ export function Tutorial() {
   const s = useUi((x) => x);
   const g = s.game;
   // marca los pasos cumplidos (se recuerdan entre partidas)
-  const newly = g ? STEPS.filter((x) => !st.tutorialDone.includes(x.id) && x.done(s, g)).map((x) => x.id) : [];
+  const newly = g && show ? STEPS.filter((x) => !st.tutorialDone.includes(x.id) && x.done(s, g)).map((x) => x.id) : [];
   useEffect(() => { if (newly.length) settings.set({ tutorialDone: [...settings.get().tutorialDone, ...newly] }); }, [newly.join(',')]);
   if (!show || !g || s.window || s.developAt || s.dialog) return null;
   const done = new Set([...st.tutorialDone, ...newly]);
