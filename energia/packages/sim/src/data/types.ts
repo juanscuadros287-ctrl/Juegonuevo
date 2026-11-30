@@ -523,6 +523,19 @@ export interface FuelDef {
 export interface MarketsDef {
   inflacion_usd: Dist;
   combustibles: FuelDef[];
+  /** Crédito puente de desarrollo contra proyectos con PPA o contrato (ver finance/bridge.ts). */
+  credito_puente?: BridgeLoanDef;
+}
+
+export interface BridgeLoanDef {
+  tasa_anual: Dist;
+  comision_frac: number;
+  /** Límite: fracción del costo de desarrollo capitalizado… */
+  frac_costo_desarrollo: number;
+  /** …y fracción del valor de venta estimado (el menor de los dos). */
+  frac_valor_venta: number;
+  plazo_meses: number;
+  monto_min_usd: number;
 }
 
 export interface SimData {

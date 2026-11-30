@@ -25,6 +25,7 @@ import { projectPlan, policyKey, type MonthPlan } from '../market/dispatch';
 import { yearMonthIndex } from '../market/power';
 import { h2KgPerMwh } from '../tech/models';
 import { insuranceMonthly, worldCreditFactor } from '../world/events';
+import { bridgeMonthly, repayBridge } from '../finance/bridge';
 import { operatingPermitBlockers } from './requirements';
 import { buildModifiers, omModifiers, permitModifiers, ppaModifiers, repCause, studyModifiers } from '../team/team';
 
@@ -142,6 +143,7 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       const debt = p.debt?.outstandingUsd ?? 0;
       postCash(state, 'venta_activos', value, `${p.name}: venta`);
       postCash(state, 'desarrollo_gasto', -fee, `${p.name}: comisión de venta`);
+      repayBridge(state, p, events, 'venta del proyecto');
       accrue(state, 'resultado_venta', value - (book - debt));
       p.sale.status = 'vendido';
       p.sale.priceUsd = value;
@@ -465,6 +467,7 @@ export function projectMonthly(state: GameState, ctx: SimContext, p: Project, rn
 
   if (p.operation) operationMonthly(state, ctx, p, year, month, events);
   insuranceMonthly(state, ctx, p);
+  bridgeMonthly(state, p, events);
 }
 
 function operationMonthly(state: GameState, ctx: SimContext, p: Project, year: number, month: number, events?: SimEvent[]) {

@@ -463,7 +463,13 @@ export const fuelSchema = withSource({
   id: z.string(), nombre: z.string(), precio_usd_mmbtu: sourced, volatilidad_anual: z.number().nonnegative().max(1.5), reversion_anual: prob01,
   min: z.number().positive(), max: z.number().positive(), emisiones_kgco2_mmbtu: z.number().nonnegative(),
 });
-export const marketsFileSchema = z.object({ inflacion_usd: sourced, combustibles: z.array(fuelSchema).min(1) });
+export const marketsFileSchema = z.object({
+  inflacion_usd: sourced, combustibles: z.array(fuelSchema).min(1),
+  credito_puente: withSource({
+    tasa_anual: sourced, comision_frac: z.number().min(0).max(0.1), frac_costo_desarrollo: prob01, frac_valor_venta: prob01,
+    plazo_meses: z.number().int().positive().max(120), monto_min_usd: z.number().nonnegative(),
+  }).optional(),
+});
 
 // ───────────── Fase 5: mercado eléctrico, eventos del mundo y seguros ─────────────
 const h24 = z.array(z.number().min(-0.01).max(3)).length(24);

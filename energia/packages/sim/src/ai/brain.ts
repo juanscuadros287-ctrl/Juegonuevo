@@ -22,6 +22,7 @@ import { insurancePremium } from '../world/events';
 import { actorIdOf } from '../business/actor';
 import { decideTeam } from './team';
 import { saleValuation } from '../project/valuation';
+import { bridgeQuote } from '../finance/bridge';
 
 /**
  * Toma de decisiones de un competidor IA. Recibe SU vista de actor y devuelve comandos normales
@@ -70,7 +71,8 @@ function committedEquity(view: GameState): number {
 
 function ownEquityNeed(p: Project): number {
   const f = p.financing!;
-  return (f.budgetUsd - f.debtUsd) * (1 - f.partnerShare) * 1.08; // + margen para sobrecostos
+  // + margen para sobrecostos; el crédito puente se paga al empezar la obra.
+  return (f.budgetUsd - f.debtUsd) * (1 - f.partnerShare) * 1.08 + (p.bridge?.outstandingUsd ?? 0);
 }
 
 function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContext, budget: { cash: number }): ProjCmd[] {
@@ -88,6 +90,8 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
   }
   if (openFindings(p).length) return out;
   if (p.construction) return out;
+  // Crédito puente por vencer (≤ 4 meses): se vende el proyecto (la venta lo paga) antes de que el pago forzoso vacíe la caja.
+  if (p.bridge && p.bridge.maturityTick - view.tick < 120) return [...out, { type: 'sellProject', projectId: id }];
 
   // Estudios: uno por grupo requerido. Los cautos pagan la medición bancable; los baratos, la más barata.
   for (const g of requiredStudyGroups(ctx, p)) {
@@ -132,6 +136,12 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
     if (eq && epc) out.push({ type: 'selectSuppliers', projectId: id, equipmentId: eq, epcId: epc });
     return out;
   }
+  // Plazo del PPA: si ya no alcanza para el cierre financiero (~4 meses) y una obra larga, construir es pagar multas
+  // seguras; quien vende proyectos lo vende (el comprador valora el PPA con sus propias multas).
+  const tech = ctx.data.technologies[p.techId];
+  const daysLeft = p.ppa?.status === 'firmado' ? p.ppa.codDeadlineTick - view.tick : Infinity;
+  const needDays = ((!p.financing || p.financing.status !== 'cerrado') ? 120 : 0) + tech.construccion_meses.base * 30.44 * 1.25 + 60;
+  if (def.vende !== 'nunca' && !p.contractId && daysLeft < needDays) return [...out, { type: 'sellProject', projectId: id }];
   if (!p.financing || p.financing.status === 'fallido') {
     const capex = projectCapex(ctx, p, view).totalUsd;
     const c = ctx.data.countries[p.countryCode];
@@ -140,8 +150,11 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
     const ownNeed = (share: number) => capex * (1 - def.apalancamiento) * (1 - share) * factor + 60_000;
     let partner = def.socio;
     while (budget.cash < ownNeed(partner) && partner + 0.1 <= c.finanzas.socio_equity.participacion_max + 1e-9) partner = Math.round((partner + 0.1) * 10) / 10;
-    if (budget.cash < ownNeed(partner)) {
-      if (view.tick - p.createdTick > 365 * 5) out.push({ type: 'sellProject', projectId: id });
+    if (budget.cash < ownNeed(partner) + (p.bridge?.outstandingUsd ?? 0)) {
+      // Listo para construir con PPA pero sin caja para su parte: quien vende proyectos lo vende ya (esperar solo acerca
+      // las multas por atraso del PPA y consume estructura); si no, tras 5 años.
+      const sells = def.vende === 'listo_para_construir' && p.ppa?.status === 'firmado';
+      if (sells || view.tick - p.createdTick > 365 * 5) out.push({ type: 'sellProject', projectId: id });
       return out;
     }
     const dev = c.finanzas.prestamistas.find((l) => l.tipo === 'desarrollo');
@@ -202,7 +215,9 @@ export function decideCompetitor(view: GameState, ctx: SimContext, ai: AiContext
 
   // I+D
   const r = view.business.research;
-  const wantBudget = crisis ? 0 : def.investigacion.presupuesto_mensual_usd;
+  // I+D solo con caja libre para dos años de estructura (no se investiga con la caja justa).
+  const lean = budget.cash < 24 * (def.gastos_fijos_mensuales_usd + def.investigacion.presupuesto_mensual_usd);
+  const wantBudget = crisis || lean ? 0 : def.investigacion.presupuesto_mensual_usd;
   if (ctx.data.research && r.budgetUsdMonth !== wantBudget) cmds.push({ type: 'setResearchBudget', usdPerMonth: wantBudget });
   if (ctx.data.research && wantBudget > 0 && !r.active && r.queue.length === 0) {
     const nodes = researchNodes(ctx);
@@ -226,7 +241,24 @@ export function decideCompetitor(view: GameState, ctx: SimContext, ai: AiContext
       cmds.push({ type: 'buyInsurance', projectId: p.id, coverage: 'danos' });
     }
   }
-  if (crisis && def.vende !== 'nunca') {
+  // Liquidez: con menos de 12 meses de estructura libres, crédito puente contra un proyecto con PPA o contrato (en vez de
+  // vender apurado); se pide lo justo para 18 meses. Mismo comando que el jugador.
+  const team = view.business.team?.employees ?? [];
+  const burn = def.gastos_fijos_mensuales_usd + team.reduce((a, e) => a + e.salaryUsdMonth * 1.3, 0);
+  let bridged = false;
+  if (ctx.data.markets?.credito_puente && budget.cash < 12 * burn) {
+    for (const p of active) {
+      const q = bridgeQuote(view, ctx, p);
+      if (!q.available) continue;
+      const amount = Math.min(q.maxDrawUsd, Math.max(18 * burn - budget.cash, 0));
+      if (amount < (ctx.data.markets.credito_puente.monto_min_usd ?? 0)) continue;
+      cmds.push({ type: 'drawBridgeLoan', projectId: p.id, amountUsd: Math.round(amount) });
+      budget.cash += amount;
+      bridged = true;
+      break;
+    }
+  }
+  if (crisis && !bridged && def.vende !== 'nunca') {
     const dev = active.find((p) => !p.construction && !p.operation && p.sale?.status !== 'en_proceso' && p.devCostUsd > 50_000);
     if (dev) cmds.push({ type: 'sellProject', projectId: dev.id });
   }

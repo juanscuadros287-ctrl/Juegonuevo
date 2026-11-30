@@ -55,6 +55,8 @@ export type SimEventBase =
   | P<'insuranceChanged', { coverage: string | null; premiumUsdYear: number }>
   | P<'dispatchPolicyChanged'>
   | P<'ppaTerminated', { penaltyUsd: number }>
+  | P<'bridgeLoanDrawn', { amountUsd: number }>
+  | P<'bridgeLoanRepaid', { amountUsd: number }>
   | P<'operationBlocked', { missing: string[] }>
   | P<'curtailment', { curtailedMwh: number; reason: 'precio' | 'red' }>
   | BusinessEvent;
