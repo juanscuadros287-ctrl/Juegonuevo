@@ -23,7 +23,7 @@ jobs:
 
   mac:
     needs: test
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon (macos-14 ya no está disponible)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
