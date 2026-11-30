@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { gameData } from '@voltaje/data';
 import {
-  createNewGame, currentDate, deserialize, distanceKm, firmCredit, regionExposure, selectPlantDispatch, selectProjectDetail, selectWorldEvents, serialize, stateHash, step,
+  bridgeQuote, createNewGame, currentDate, deserialize, distanceKm, firmCredit, regionExposure, selectPlantDispatch, selectProjectDetail, selectWorldEvents, serialize, stateHash, step,
   triggerWorldEvent, type Command, type GameState, type SimEvent,
 } from '../src';
-import { ctx, data, grid } from './helpers';
+import { ctx, data, grid, newGame, SITES } from './helpers';
 
 /** Piloto mínimo con capital propio (sin PPA): lleva un proyecto a operación con el primer proveedor disponible. */
 function equityPilot(s: GameState, projectId: string): Command[] {
@@ -103,6 +103,32 @@ describe('Dificultad al crear partida', () => {
     const s = createNewGame({ ...gameData.sim, difficulties: undefined }, { seed: 1, companyName: 'x', difficultyId: 'holgada' });
     expect(s.company.cashUsd).toBe(gameData.sim.company.cashUsd);
     expect(s.difficultyId).toBeUndefined();
+  });
+});
+
+describe('Crédito puente de desarrollo', () => {
+  it('solo con PPA o contrato; límite, comisión, intereses capitalizados y pago con la venta', () => {
+    const s = newGame(5, 5e6, false);
+    step(s, [{ type: 'createProject', techId: 'solar_fv', mw: 20, lat: SITES.solar.lat, lon: SITES.solar.lon }], ctx); // sin PPA
+    const p = s.projects[0];
+    expect(bridgeQuote(s, ctx, p).available).toBe(false);
+    const ev = step(s, [{ type: 'drawBridgeLoan', projectId: p.id, amountUsd: 200_000 }], ctx);
+    expect(ev.some((e) => e.type === 'commandRejected')).toBe(true);
+    // Atajo de prueba: PPA firmado y desarrollo invertido.
+    p.devCostUsd = 800_000;
+    p.ppa = { channelId: 'x', status: 'firmado', startTick: 0, endTick: 0, priceUsdMwh: 160, years: 15, indexation: 0, codDeadlineTick: s.tick + 1500, penaltyUsdMwMonth: 500 } as unknown as NonNullable<typeof p.ppa>;
+    const q = bridgeQuote(s, ctx, p);
+    expect(q.limitUsd).toBeLessThanOrEqual(0.6 * 800_000 + 1e-6);
+    expect(q.available, q.blockers.join(' ')).toBe(true);
+    const cash = s.company.cashUsd;
+    step(s, [{ type: 'drawBridgeLoan', projectId: p.id, amountUsd: q.maxDrawUsd }], ctx);
+    expect(p.bridge!.outstandingUsd).toBeCloseTo(q.maxDrawUsd, 0);
+    expect(s.company.cashUsd).toBeLessThan(cash + q.maxDrawUsd); // comisión y gastos del día
+    const before = p.bridge!.outstandingUsd;
+    for (let i = 0; i < 40; i++) step(s, [], ctx);
+    expect(p.bridge!.outstandingUsd).toBeGreaterThan(before); // PIK
+    step(s, [{ type: 'repayBridgeLoan', projectId: p.id }], ctx);
+    expect(p.bridge).toBeUndefined();
   });
 });
 
