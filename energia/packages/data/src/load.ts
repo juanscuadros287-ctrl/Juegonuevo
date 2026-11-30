@@ -63,6 +63,9 @@ export function buildGameData(raw: RawGameData): GameData {
     const c = check(countrySchema, value, file);
     countries[c.iso3] = c;
   }
+  const diffIds = new Set((game.dificultades ?? []).map((d) => d.id));
+  if (diffIds.size !== (game.dificultades ?? []).length) throw new DataError('game.yaml: id de dificultad duplicado');
+  if (game.dificultad_defecto && !diffIds.has(game.dificultad_defecto)) throw new DataError(`game.yaml: dificultad_defecto "${game.dificultad_defecto}" no existe en dificultades`);
   if (!countries[game.pais_inicial]) throw new DataError(`game.yaml: el país inicial ${game.pais_inicial} no tiene archivo en countries/`);
 
   const technologies: Record<string, TechnologyDef> = {};
@@ -119,6 +122,8 @@ export function buildGameData(raw: RawGameData): GameData {
       startDate: game.fecha_inicio,
       startCountry: game.pais_inicial,
       company: { cashUsd: game.empresa_inicial.caja_usd, monthlyFixedCostUsd: game.empresa_inicial.gastos_fijos_mensuales_usd },
+      difficulties: (game.dificultades ?? []).map((d) => ({ id: d.id, name: d.nombre, cashUsd: d.caja_usd, description: d.descripcion })),
+      defaultDifficultyId: game.dificultad_defecto,
     },
   };
 }

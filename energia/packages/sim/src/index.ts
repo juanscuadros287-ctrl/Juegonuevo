@@ -1,6 +1,7 @@
 export * from './core/rng';
 export * from './core/calendar';
 export * from './core/config';
+export * from './finance/bridge';
 export * from './core/context';
 export * from './core/events';
 export * from './core/state';

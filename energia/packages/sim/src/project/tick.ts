@@ -15,7 +15,7 @@ import { DAYS_PER_MONTH, fmtUsd, isTerminal, note, updateStage } from './helpers
 import { decommission, payPartnerPremium } from './commands';
 import { bookValue, saleValueUsd } from './valuation';
 import { financingBlockers } from './requirements';
-import { ppaFxFactor, projectEconomics, startYear } from './economics';
+import { firmCredit, ppaFxFactor, projectEconomics, startYear } from './economics';
 import { runProjectModel, sizeDebt } from '../finance/projectModel';
 import { p90 } from '../world/site';
 import { researchEffects } from '../business/research';
@@ -25,6 +25,7 @@ import { projectPlan, policyKey, type MonthPlan } from '../market/dispatch';
 import { yearMonthIndex } from '../market/power';
 import { h2KgPerMwh } from '../tech/models';
 import { insuranceMonthly, worldCreditFactor } from '../world/events';
+import { bridgeMonthly, repayBridge } from '../finance/bridge';
 import { operatingPermitBlockers } from './requirements';
 import { buildModifiers, omModifiers, permitModifiers, ppaModifiers, repCause, studyModifiers } from '../team/team';
 
@@ -142,6 +143,7 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       const debt = p.debt?.outstandingUsd ?? 0;
       postCash(state, 'venta_activos', value, `${p.name}: venta`);
       postCash(state, 'desarrollo_gasto', -fee, `${p.name}: comisión de venta`);
+      repayBridge(state, p, events, 'venta del proyecto');
       accrue(state, 'resultado_venta', value - (book - debt));
       p.sale.status = 'vendido';
       p.sale.priceUsd = value;
@@ -465,6 +467,7 @@ export function projectMonthly(state: GameState, ctx: SimContext, p: Project, rn
 
   if (p.operation) operationMonthly(state, ctx, p, year, month, events);
   insuranceMonthly(state, ctx, p);
+  bridgeMonthly(state, p, events);
 }
 
 function operationMonthly(state: GameState, ctx: SimContext, p: Project, year: number, month: number, events?: SimEvent[]) {
@@ -508,7 +511,7 @@ function operationMonthly(state: GameState, ctx: SimContext, p: Project, year: n
   const availability0 = op.month.days ? op.month.availSum / op.month.days : 0;
   const potencia = state.business?.contracts?.some((k) => k.projectId === p.id && k.kind === 'potencia' && k.status !== 'incumplido');
   if (pc?.capacidad && !potencia && (mode === 'generacion' || mode === 'termica' || mode === 'almacenamiento')) {
-    const credit = ctx.data.power!.credito_firme_tecnologia[p.techId] ?? 0;
+    const credit = firmCredit(ctx, p.techId);
     const infl0 = Math.pow(1 + usdInflation(c), Math.max(0, year - startYear(state))) * fxReal(state, c.iso3);
     capacityUsd = pc.capacidad.precio_usd_kw_mes.base * infl0 * credit * p.mw * 1000 * availability0 * (op.month.days / 30.44);
     postCash(state, 'ingresos_capacidad', capacityUsd, `${p.name}: pago por capacidad`);

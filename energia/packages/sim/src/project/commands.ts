@@ -18,6 +18,7 @@ import type { Project } from './types';
 import type { DispatchPolicy } from '../market/dispatch';
 import { insurancePremium, insuredValueUsd, worldLeadTimeFactor, worldPermitFactor, type InsuranceCoverage } from '../world/events';
 import { ppaTerminationPenalty } from './economics';
+import { drawBridge, repayBridge } from '../finance/bridge';
 import { devCostMult, financeModifiers, permitModifiers, repCause } from '../team/team';
 
 export type ProjectCommand =
@@ -46,7 +47,11 @@ export type ProjectCommand =
   | { type: 'buyInsurance'; projectId: string; coverage: InsuranceCoverage }
   | { type: 'cancelInsurance'; projectId: string }
   /** Termina el PPA antes de tiempo (pasa a vender al spot) pagando la penalidad de terminación. */
-  | { type: 'terminatePpa'; projectId: string };
+  | { type: 'terminatePpa'; projectId: string }
+  /** Crédito puente de desarrollo contra un proyecto con PPA o contrato (ver `bridgeQuote`). */
+  | { type: 'drawBridgeLoan'; projectId: string; amountUsd: number }
+  /** Paga el crédito puente (todo si no se indica el monto). */
+  | { type: 'repayBridgeLoan'; projectId: string; amountUsd?: number };
 
 export type Result = { ok: true } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
@@ -198,6 +203,8 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
         if (p.financing?.status !== 'cerrado') return fail('Falta el cierre financiero.');
         if (!p.suppliers) return fail('Faltan proveedores.');
         if (openFindings(p).length) return fail('Hay hallazgos sin resolver.');
+        if (p.bridge && state.company.cashUsd < p.bridge.outstandingUsd) return fail(`Hay que pagar antes el crédito puente (${fmtUsd(p.bridge.outstandingUsd)}).`);
+        repayBridge(state, p, events, 'inicio de obra');
         const epc = ctx.data.suppliers[p.suppliers.epcId], eq = ctx.data.suppliers[p.suppliers.equipmentId];
         const planned = Math.round(drawDist(rng, tech.construccion_meses) * DAYS_PER_MONTH * (epc.factor_plazo ?? 1));
         let acc = 0;
@@ -278,6 +285,14 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
         events.push(note(state, p, 'ppaTerminated', `PPA terminado anticipadamente: penalidad ${fmtUsd(pen)}. La planta vende ahora al spot.`, 'malo', { penaltyUsd: pen }));
         return OK;
       }
+      case 'drawBridgeLoan': {
+        const e = drawBridge(state, ctx, p, cmd.amountUsd, events);
+        return e ? fail(e) : OK;
+      }
+      case 'repayBridgeLoan': {
+        const e = repayBridge(state, p, events, 'pago voluntario', cmd.amountUsd, false);
+        return e ? fail(e) : OK;
+      }
       case 'sellProject': {
         const days = drawDays(rng, p.operation ? { min: 60, base: 90, max: 150 } : { min: 45, base: 75, max: 120 });
         p.sale = { status: 'en_proceso', startTick: state.tick, endTick: state.tick + days, priceUsd: 0 };
@@ -285,6 +300,7 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
         return OK;
       }
       case 'abandonProject': {
+        repayBridge(state, p, events, 'abandono del proyecto');
         const debt = p.debt?.outstandingUsd ?? 0;
         if (debt > 0) postCash(state, 'deuda_amortizacion', -debt, `${p.name}: prepago de deuda por abandono`);
         const book = bookValue(p);

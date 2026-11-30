@@ -257,5 +257,7 @@ export interface Project {
   insurance?: import('../world/events').Insurance;
   /** Fase 5: la puesta en marcha terminó pero faltan permisos de generación/conexión para operar. */
   codBlocked?: boolean;
+  /** Crédito puente de desarrollo (finance/bridge.ts). */
+  bridge?: import('../finance/bridge').BridgeLoan;
   endTick?: number;
 }

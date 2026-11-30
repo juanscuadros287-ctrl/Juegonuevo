@@ -12,9 +12,9 @@ const runs: Record<string, RunResult[]> = {};
 
 beforeAll(() => {
   runs.pasivo = [1, 2, 3].map((s) => runStrategy('pasivo', s, YEARS));
-  runs.solar_conservador = [1, 3, 5].map((s) => runStrategy('solar_conservador', s, YEARS));
+  runs.solar_conservador = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('solar_conservador', s, YEARS));
   runs.agresivo = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('agresivo', s, YEARS));
-  runs.diversificado = [1, 3, 5].map((s) => runStrategy('diversificado', s, YEARS));
+  runs.diversificado = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('diversificado', s, YEARS));
 }, 300_000);
 
 describe('Balance global (15 años, varias semillas)', () => {
@@ -27,8 +27,11 @@ describe('Balance global (15 años, varias semillas)', () => {
     }
   });
 
-  it('solar conservador: sobrevive 15 años y crece de forma moderada (sin multiplicar por más de 15)', () => {
-    for (const r of runs.solar_conservador) {
+  it('solar conservador: sobrevive 15 años en ≥ 4 de 6 semillas y crece de forma moderada (sin multiplicar por más de 15)', () => {
+    const alive = runs.solar_conservador.filter((r) => !r.bankrupt);
+    expect(alive.length).toBeGreaterThanOrEqual(4);
+    for (const r of runs.solar_conservador.filter((x) => [1, 3, 5].includes(x.seed))) expect(r.bankrupt).toBe(false);
+    for (const r of alive) {
       expect(r.bankrupt).toBe(false);
       const m = r.finalEquityUsd / r.initialCashUsd;
       expect(m).toBeGreaterThan(1.5);
@@ -43,8 +46,10 @@ describe('Balance global (15 años, varias semillas)', () => {
   });
 
   it('diversificado internacional: viable con equipo, abre otros países y termina con más patrimonio', () => {
-    for (const r of runs.diversificado) {
-      expect(r.bankrupt).toBe(false);
+    const alive = runs.diversificado.filter((r) => !r.bankrupt);
+    expect(alive.length).toBeGreaterThanOrEqual(4);
+    for (const r of runs.diversificado.filter((x) => [1, 3, 5].includes(x.seed))) expect(r.bankrupt).toBe(false);
+    for (const r of alive) {
       expect(r.countries).toBeGreaterThanOrEqual(2);
       expect(r.headcount).toBeGreaterThanOrEqual(1);
       expect(r.finalEquityUsd / r.initialCashUsd).toBeGreaterThan(3);
@@ -52,7 +57,7 @@ describe('Balance global (15 años, varias semillas)', () => {
   });
 
   it('las IA terminan con resultados variados y ninguna domina siempre', () => {
-    const all = [...runs.solar_conservador, ...runs.diversificado, ...runs.agresivo.filter((r) => !r.bankrupt)];
+    const all = [...runs.solar_conservador, ...runs.diversificado, ...runs.agresivo].filter((r) => !r.bankrupt);
     const winners = new Set(all.map((r) => [...r.ai].sort((a, b) => b.equityMultiple - a.equityMultiple)[0].name));
     expect(winners.size).toBeGreaterThanOrEqual(2);
     for (const r of all) {

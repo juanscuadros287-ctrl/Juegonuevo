@@ -55,6 +55,10 @@ ppa_modalidades:
   financiero: { prima: 0.0, cobertura: 0.9, supuesto: "PPA financiero (contrato por diferencias) sobre ≈ 90 % de la producción P50 contra el precio medio del mercado" }
 terminacion_ppa_meses: 12
 
+# Almacenamiento: el crédito firme de arriba vale para una duración ≥ `horas_plenas`; con menos horas se reconoce a prorrata
+# (una batería de 4 h cubre 4/5 del bloque de punta). Calibración: batería de 4 h en Chile ≈ 60–70 kUSD/MW-año de potencia
+# y ≈ 120–230 kUSD/MW-año de ingresos totales (ver docs/BALANCE.md).
+almacenamiento_firme: { horas_plenas: 5, supuesto: "Chile (CNE, DS 62/2006 y Norma Técnica de Suficiencia 2023–2024): la potencia de suficiencia del almacenamiento se reconoce según su capacidad de inyectar durante el bloque de punta (≈ 5 h); CAISO/PJM ELCC: 4 h ≈ 80–90 %, 2 h ≈ 40–60 %. Lazard LCOS 2024: ingresos de una BESS de 4 h a escala de red ≈ 100–250 kUSD/MW-año con capacidad + arbitraje + servicios" }
 credito_firme_tecnologia: { solar_fv: 0.05, csp: 0.6, eolica_tierra: 0.15, eolica_marina: 0.2, geotermica: 0.9, hidro_pasada: 0.4, hidro_embalse: 0.8, hidro_bombeo: 0.9, biomasa: 0.85, biogas: 0.85, gas_natural: 0.9, carbon: 0.88, petroleo: 0.88, nuclear: 0.9, smr: 0.9, baterias: 0.85 }
 
 paises:

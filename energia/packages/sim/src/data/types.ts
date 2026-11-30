@@ -523,6 +523,19 @@ export interface FuelDef {
 export interface MarketsDef {
   inflacion_usd: Dist;
   combustibles: FuelDef[];
+  /** Crédito puente de desarrollo contra proyectos con PPA o contrato (ver finance/bridge.ts). */
+  credito_puente?: BridgeLoanDef;
+}
+
+export interface BridgeLoanDef {
+  tasa_anual: Dist;
+  comision_frac: number;
+  /** Límite: fracción del costo de desarrollo capitalizado… */
+  frac_costo_desarrollo: number;
+  /** …y fracción del valor de venta estimado (el menor de los dos). */
+  frac_valor_venta: number;
+  plazo_meses: number;
+  monto_min_usd: number;
 }
 
 export interface SimData {
@@ -664,6 +677,8 @@ export interface PowerDef {
   terminacion_ppa_meses: number;
   /** Crédito de potencia firme por tecnología del juego (mercado de capacidad). */
   credito_firme_tecnologia: Record<string, number>;
+  /** Almacenamiento: duración (h) con la que se reconoce todo el crédito firme; con menos horas, a prorrata. */
+  almacenamiento_firme?: { horas_plenas: number };
   paises: Record<string, PowerCountryDef>;
 }
 
@@ -706,7 +721,13 @@ export interface WorldEventDef {
   duracion_meses: Dist;
   efectos: WorldEventEffects;
   texto: string;
+  /** Gravedad para la UI; por defecto según el tipo (`worldEventSeverity`). */
+  gravedad?: WorldEventSeverity;
+  /** Desastres: zona afectada (centro al azar dentro del país, radio en km); fuera de ella la vulnerabilidad × `fuera`. */
+  region?: { radio_km: Dist; fuera: number };
 }
+
+export type WorldEventSeverity = 'leve' | 'moderado' | 'grave';
 
 export interface GovernmentDef {
   id: string;

@@ -17,6 +17,12 @@ export const gameSchema = z.object({
     gastos_fijos_mensuales_usd: z.number().nonnegative(),
     supuesto: z.string().min(1),
   }),
+  /** Dificultad al crear partida (solo cambia el capital inicial del jugador). */
+  dificultades: z.array(z.object({
+    id: z.string().min(1), nombre: z.string().min(1), caja_usd: z.number().positive(), descripcion: z.string().min(1),
+    fuente: z.string().optional(), supuesto: z.string().optional(),
+  }).refine((v) => v.fuente || v.supuesto, { message: 'Falta "fuente" o "supuesto"' })).optional(),
+  dificultad_defecto: z.string().optional(),
   velocidades: z.array(z.object({ id: z.string(), etiqueta: z.string(), dias_por_segundo: z.number().positive() })).min(1),
   autoguardado: z.object({ cada_meses: z.number().int().positive(), min_segundos_reales: z.number().nonnegative(), ranuras: z.number().int().positive() }),
 });
@@ -457,7 +463,13 @@ export const fuelSchema = withSource({
   id: z.string(), nombre: z.string(), precio_usd_mmbtu: sourced, volatilidad_anual: z.number().nonnegative().max(1.5), reversion_anual: prob01,
   min: z.number().positive(), max: z.number().positive(), emisiones_kgco2_mmbtu: z.number().nonnegative(),
 });
-export const marketsFileSchema = z.object({ inflacion_usd: sourced, combustibles: z.array(fuelSchema).min(1) });
+export const marketsFileSchema = z.object({
+  inflacion_usd: sourced, combustibles: z.array(fuelSchema).min(1),
+  credito_puente: withSource({
+    tasa_anual: sourced, comision_frac: z.number().min(0).max(0.1), frac_costo_desarrollo: prob01, frac_valor_venta: prob01,
+    plazo_meses: z.number().int().positive().max(120), monto_min_usd: z.number().nonnegative(),
+  }).optional(),
+});
 
 // ───────────── Fase 5: mercado eléctrico, eventos del mundo y seguros ─────────────
 const h24 = z.array(z.number().min(-0.01).max(3)).length(24);
@@ -493,6 +505,7 @@ export const powerFileSchema = z.object({
   ppa_modalidades: z.object({ bloque: withSource({ prima: z.number().min(-0.2).max(0.3), cobertura: prob01 }), financiero: withSource({ prima: z.number().min(-0.2).max(0.3), cobertura: prob01 }) }),
   terminacion_ppa_meses: z.number().nonnegative().max(60),
   credito_firme_tecnologia: z.record(prob01),
+  almacenamiento_firme: withSource({ horas_plenas: z.number().positive() }).optional(),
   paises: z.record(powerCountrySchema),
 });
 const eventEffects = z.object({
@@ -509,6 +522,10 @@ export const worldEventSchema = withSource({
   id: z.string(), nombre: z.string(), tipo: z.enum(['economico', 'politico', 'regulatorio', 'conflicto', 'desastre', 'salud', 'tecnologia', 'social']),
   alcance: z.enum(['global', 'pais']), paises: z.array(z.string().length(3)).optional(), amenaza: z.string().optional(),
   prob_anual: prob01, duracion_meses: sourced, efectos: eventEffects, texto: z.string().min(1),
+  /** Gravedad para la UI (avisos y globo). Por defecto según el tipo (ver `worldEventSeverity`). */
+  gravedad: z.enum(['leve', 'moderado', 'grave']).optional(),
+  /** Desastres: zona afectada dentro del país (centro al azar en el país, radio en km); fuera de ella los daños × `fuera`. */
+  region: z.object({ radio_km: sourced, fuera: prob01 }).optional(),
 });
 export const eventsFileSchema = z.object({
   eventos: z.array(worldEventSchema).min(1),

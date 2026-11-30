@@ -2,12 +2,17 @@ import type { GameState } from './core/state';
 import type { SimContext } from './core/context';
 import { fromEpochDay, type GameDate } from './core/calendar';
 import { DAY_TYPES, countryFleetMw, currentYm, forecastBand, monthPrices, powerCountry, yearMonthFromIndex, type MonthPrices } from './market/power';
-import { describePolicy } from './project/commands';
-import { ppaTerminationPenalty, projectEconomics } from './project/economics';
+import { describePolicy, dispatchPolicyErrors } from './project/commands';
+import { firmCredit, ppaFxFactor, ppaTerminationPenalty, projectEconomics, startYear } from './project/economics';
 import { currentPlan } from './project/tick';
-import { projectPlan } from './market/dispatch';
-import { insurancePremium, insuredValueUsd, type ActiveWorldEvent } from './world/events';
-import { techMode } from './tech/models';
+import { projectPlan, type DispatchPolicy, type MonthPlan } from './market/dispatch';
+import { insurancePremium, insuredValueUsd, worldEventSeverity, type ActiveWorldEvent, type WorldEventRegion } from './world/events';
+import { effectiveDegradation, productionProfile, sellsEnergy, techMode } from './tech/models';
+import { normalizedProfile } from './market/spot';
+import { fxReal, usdInflation } from './market/macro';
+import { daysInMonth } from './core/calendar';
+import type { Severity } from './core/events';
+import type { WorldEventSeverity } from './data/types';
 import { isTerminal } from './project/helpers';
 import { saleValuation } from './project/valuation';
 import type { WorldEventEffects } from './data/types';
@@ -165,6 +170,29 @@ export interface PlantDispatchView {
   };
   insurance: InsuranceView;
   codBlocked: boolean;
+  /**
+   * Ingresos previstos del mes en curso por fuente (USD, con el plan del mes y la disponibilidad de hoy; sin el ruido
+   * diario). Solo plantas en operación. Con `opts.policy` es la previsión con la política candidata.
+   */
+  forecastMonth?: MonthRevenueForecast;
+  /** La política con la que se calculó el plan (la candidata si se pasó `opts.policy`). */
+  candidate?: { policy: DispatchPolicy; policyText: string; error?: string };
+}
+
+export interface MonthRevenueForecast {
+  year: number;
+  month: number;
+  energyMwh: number;
+  ppaUsd: number;
+  spotUsd: number;
+  capacityUsd: number;
+  servicesUsd: number;
+  /** Compras al spot para cumplir un PPA en bloque (positivo = gasto). */
+  purchasesUsd: number;
+  /** Costo de la energía cargada (almacenamiento) o comprada (hidrógeno) (positivo = gasto). */
+  chargeUsd: number;
+  /** Ingresos − compras − carga (antes de O&M, combustible e impuestos). */
+  netUsd: number;
 }
 
 export interface InsuranceView {
@@ -178,17 +206,32 @@ export interface InsuranceView {
 
 const dateOf = (state: GameState, tick: number) => fromEpochDay(state.startEpochDay + tick);
 
-export function selectPlantDispatch(state: GameState, ctx: SimContext, projectId: string): PlantDispatchView | null {
-  const p = state.projects.find((x) => x.id === projectId);
-  if (!p) return null;
+/**
+ * Despacho de una planta. `opts.policy`: política candidata (vista previa sin copiar el estado ni tocar la partida): el plan,
+ * el perfil horario y `forecastMonth` se calculan con ella; si no es válida, `candidate.error` y se usa la vigente.
+ */
+export function selectPlantDispatch(state: GameState, ctx: SimContext, projectId: string, opts: { policy?: DispatchPolicy } = {}): PlantDispatchView | null {
+  const stored = state.projects.find((x) => x.id === projectId);
+  if (!stored) return null;
+  let p = stored;
+  let candidate: PlantDispatchView['candidate'];
+  if (opts.policy) {
+    const error = dispatchPolicyErrors(ctx.data.technologies[stored.techId], opts.policy) || undefined;
+    const clean: DispatchPolicy = {};
+    for (const [k, v] of Object.entries(opts.policy)) if (v !== undefined && v !== null) (clean as Record<string, unknown>)[k] = v;
+    candidate = { policy: clean, policyText: describePolicy(clean), ...(error ? { error } : {}) };
+    // Copia superficial del proyecto (y de la operación sin el plan en caché): la partida no se toca.
+    if (!error) p = { ...stored, dispatch: Object.keys(clean).length ? clean : undefined, operation: stored.operation ? { ...stored.operation, plan: undefined } : undefined };
+  }
   const tech = ctx.data.technologies[p.techId];
   const mode = techMode(tech);
   const { year, month } = yearMonthFromIndex(currentYm(state));
   const pc = powerCountry(ctx, p.countryCode);
   let plan: PlantDispatchView['plan'];
+  let base: MonthPlan | undefined;
   const hourly: PlantDispatchView['hourly'] = [];
   if (pc) {
-    const base = p.operation ? currentPlanReadOnly(state, ctx, p, year, month) : undefined;
+    base = p.operation ? currentPlanReadOnly(state, ctx, p, year, month) : undefined;
     const fcRef = p.operation?.fcReal ?? projectEconomics(state, ctx, p).fcP50;
     const terms = mode === 'termica' ? projectEconomics(state, ctx, p) : undefined;
     const d = projectPlan(state, ctx, p, year, month, { fcRef: p.operation ? fcRef : projectEconomics(state, ctx, p).fcP50, thermalMcUsdMwh: terms ? terms.fuelCostUsdMwh + tech.om_variable_usd_mwh.base : undefined }, true);
@@ -235,7 +278,50 @@ export function selectPlantDispatch(state: GameState, ctx: SimContext, projectId
       expectedLossPct: insurancePremium(ctx, p, 'danos').expectedLossFrac * 100,
     },
     codBlocked: !!p.codBlocked,
+    forecastMonth: p.operation && base ? forecastMonthRevenue(state, ctx, p, base, year, month) : undefined,
+    ...(candidate ? { candidate } : {}),
   };
+}
+
+/** Previsión de ingresos del mes por fuente con el plan dado (misma lógica que el cierre de mes, sin ruido diario). */
+function forecastMonthRevenue(state: GameState, ctx: SimContext, p: GameState['projects'][number], plan: MonthPlan, year: number, month: number): MonthRevenueForecast {
+  const op = p.operation!;
+  const tech = ctx.data.technologies[p.techId];
+  const c = ctx.data.countries[p.countryCode];
+  const mode = techMode(tech);
+  const days = daysInMonth(year, month);
+  const lost = Math.min(1, op.outages.reduce((a, o) => a + o.fraction, 0));
+  const avail = (1 - lost) * (1 - tech.mantenimiento.programado_perdida);
+  const prof = tech.modelo_fc === 'solar_fv' || tech.modelo_fc === 'eolica' ? normalizedProfile(c.perfil_recurso_mensual[p.site.layer]) : productionProfile(c, tech, p.site.layer);
+  const age = (state.tick - op.codTick) / 365.25;
+  const deg = Math.pow(1 - (tech.almacenamiento ? effectiveDegradation(tech, c) : tech.degradacion_anual.base), age);
+  const energy = p.mw * 24 * days * op.fcReal * prof[month - 1] * op.yearFactor * deg * avail * plan.genFrac;
+  const capture = plan.captureUsdMwh;
+  let ppaUsd = 0, spotUsd = 0, purchasesUsd = 0, chargeUsd = 0;
+  const yearsOp = age;
+  if (sellsEnergy(tech) && p.ppa?.status === 'firmado' && yearsOp < p.ppa.years) {
+    const ppaPrice = p.ppa.priceUsdMwh * Math.pow(1 + p.ppa.indexation, Math.floor(yearsOp)) * ppaFxFactor(state, ctx, p.countryCode, p.ppa);
+    const committed = (p.ppa.committedMwhYear ?? 0) * days / 365.25;
+    const s = p.ppa.settlement ?? 'produccion';
+    if (s === 'bloque') {
+      ppaUsd = committed * ppaPrice;
+      spotUsd = Math.max(0, energy - committed) * capture;
+      purchasesUsd = Math.max(0, committed - energy) * plan.avgSpotUsdMwh;
+    } else if (s === 'financiero') {
+      spotUsd = energy * capture;
+      ppaUsd = committed * (ppaPrice - plan.avgSpotUsdMwh);
+    } else ppaUsd = energy * ppaPrice;
+  } else if (mode === 'generacion' || mode === 'termica' || mode === 'almacenamiento') spotUsd = energy * capture;
+  if (mode === 'almacenamiento' || mode === 'hidrogeno') chargeUsd = energy * plan.chargeUsdMwh;
+  let capacityUsd = 0;
+  const pc = ctx.data.power?.paises[p.countryCode];
+  const potencia = state.business?.contracts?.some((k) => k.projectId === p.id && k.kind === 'potencia' && k.status !== 'incumplido');
+  if (pc?.capacidad && !potencia && (mode === 'generacion' || mode === 'termica' || mode === 'almacenamiento')) {
+    const infl = Math.pow(1 + usdInflation(c), Math.max(0, year - startYear(state))) * fxReal(state, c.iso3);
+    capacityUsd = pc.capacidad.precio_usd_kw_mes.base * infl * firmCredit(ctx, p.techId) * p.mw * 1000 * avail * (days / 30.44);
+  }
+  const servicesUsd = plan.servicesFrac > 0 ? p.mw * 24 * days * plan.servicesFrac * avail * plan.servicesUsdMwH : 0;
+  return { year, month, energyMwh: energy, ppaUsd, spotUsd, capacityUsd, servicesUsd, purchasesUsd, chargeUsd, netUsd: ppaUsd + spotUsd + capacityUsd + servicesUsd - purchasesUsd - chargeUsd };
 }
 
 /** El plan guardado del mes (sin recalcular ni escribir en el estado). */
@@ -274,6 +360,12 @@ export interface WorldEventView {
   /** Efectos en texto (para tarjetas y avisos). */
   effects: string[];
   damage?: { plants: number; costUsd: number };
+  /** Gravedad (events.yaml `gravedad` o la del tipo): para avisos grandes y el resaltado en el globo. */
+  severity: WorldEventSeverity;
+  /** Tono para colorear (como `SimEvent.severity`). */
+  tone: Severity;
+  /** Zona afectada (desastres): centro, radio y país. Sin ella, todo el país (o el mundo si `countries` es null). */
+  region?: WorldEventRegion;
 }
 
 export function effectTexts(e: WorldEventEffects): string[] {
@@ -303,6 +395,8 @@ function eventView(state: GameState, ctx: SimContext, e: ActiveWorldEvent, activ
     scopeLabel: e.countries ? e.countries.map((c) => ctx.data.countries[c]?.nombre ?? c).join(', ') : 'Mundial',
     start: dateOf(state, e.startTick), end: dateOf(state, e.endTick), active, daysLeft: active ? Math.max(0, e.endTick - state.tick) : 0,
     text: e.text, effects: effectTexts(e.effects), damage: e.damage,
+    severity: worldEventSeverity(ctx, e.defId, e.kind), tone: e.kind === 'tecnologia' ? 'bueno' : e.kind === 'regulatorio' || e.kind === 'politico' ? 'info' : 'malo',
+    ...(e.region ? { region: e.region } : {}),
   };
 }
 

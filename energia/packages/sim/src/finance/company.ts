@@ -59,10 +59,12 @@ export const CATEGORIES = {
   personal: { pnl: true, cash: 'operating', label: 'Personal (salarios, cargas, reclutamiento, capacitación, despidos)' },
   oficinas: { pnl: true, cash: 'operating', label: 'Oficinas (apertura y costo mensual)' },
   inversion_social: { pnl: true, cash: 'operating', label: 'Inversión social en comunidades' },
+  // Pulido del motor: intereses del crédito puente (capitalizados, sin caja hasta el pago)
+  intereses_capitalizados: { pnl: true, cash: null, label: 'Intereses capitalizados (crédito puente)' },
 } as const;
 export type Category = keyof typeof CATEGORIES;
 
-const EBITDA_EXCLUDE: Category[] = ['intereses', 'impuestos', 'depreciacion', 'castigos', 'resultado_venta', 'garantias_ejecutadas'];
+const EBITDA_EXCLUDE: Category[] = ['intereses', 'intereses_capitalizados', 'impuestos', 'depreciacion', 'castigos', 'resultado_venta', 'garantias_ejecutadas'];
 const LEDGER_KEEP_DAYS = 730;
 const STATEMENTS_KEEP = 120;
 
@@ -82,7 +84,7 @@ export function accrue(state: GameState, cat: Category, amountUsd: number) {
 
 export function totalDebt(state: GameState): number {
   let d = state.finance.emergencyDebtUsd;
-  for (const p of state.projects) if (!TERMINAL_STAGES.includes(p.stage)) d += p.debt?.outstandingUsd ?? 0;
+  for (const p of state.projects) if (!TERMINAL_STAGES.includes(p.stage)) d += (p.debt?.outstandingUsd ?? 0) + (p.bridge?.outstandingUsd ?? 0);
   return d;
 }
 

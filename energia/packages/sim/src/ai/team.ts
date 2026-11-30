@@ -63,7 +63,9 @@ export function decideTeam(view: GameState, ctx: SimContext, def: CompetitorDef,
         }
       }
       const yearCost = best ? 12 * best.ask * 1.3 + recruitmentFeeUsd(ctx, best.ask) : 0;
-      if (best && budget.cash > yearCost * 1.5 && hireBlockers(view, ctx, best.iso, best.ask).length === 0) {
+      // Además debe quedar un año de estructura (gastos fijos + equipo actual): no se contrata con la caja justa.
+      const structure = 12 * (def.gastos_fijos_mensuales_usd + monthlyCost);
+      if (best && budget.cash > yearCost * 1.5 + structure && hireBlockers(view, ctx, best.iso, best.ask).length === 0) {
         budget.cash -= yearCost / 4;
         out.push({ type: 'hireCandidate', candidateId: best.id });
       } else if (!best && (def.estrategia === 'agresiva' || def.estrategia === 'fondo') && budget.cash > 3_000_000 && rng.chance(0.25)) {
