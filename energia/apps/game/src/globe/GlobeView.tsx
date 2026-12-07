@@ -51,6 +51,7 @@ export function GlobeView({ world }: { world: World }) {
       eventScreenPos: () => marks.eventScreenPos(),
       officeScreenPos: () => offices.screenPos(),
       geoScreenPos: (lat: number, lon: number) => g.toScreen(lonLatToVec3(lon, lat, 1)),
+      renderStats: () => ({ ...g.stats }),
     });
     const highlight = new CountryHighlight(g.scene, world.shapes);
     const home = world.grid.countriesByCode.get(gameData.game.pais_inicial);

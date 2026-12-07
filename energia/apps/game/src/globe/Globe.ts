@@ -254,8 +254,16 @@ export class Globe {
     // el sol sigue a la cámara (siempre se ve la cara iluminada) con un leve desfase
     this.material.uniforms.uSunDir.value.copy(this.camera.position).normalize().add(new THREE.Vector3(0.35, 0.45, 0)).normalize();
     for (const h of this.frameHooks) h(dt, this.camera);
+    const t0 = performance.now();
     this.renderer.render(this.scene, this.camera);
+    this.stats.cpuMs = this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
+    this.stats.frameMs = this.stats.frameMs * 0.95 + dt * 1000 * 0.05;
+    this.stats.calls = this.renderer.info.render.calls;
+    this.stats.triangles = this.renderer.info.render.triangles;
   };
+
+  /** Métricas del último cuadro (draw calls, triángulos, ms de CPU en render, ms por cuadro suavizado). */
+  readonly stats = { calls: 0, triangles: 0, cpuMs: 0, frameMs: 16 };
 
   /** Proyecta un punto 3D a píxeles del lienzo; null si está detrás del globo. */
   toScreen(p: THREE.Vector3): { x: number; y: number } | null {
