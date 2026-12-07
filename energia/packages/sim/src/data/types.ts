@@ -285,7 +285,13 @@ export interface CountrySimDef {
     prima_etapa: Record<string, number>;
     prima_tecnologia: Record<string, number>;
     prestamistas: LenderDef[];
-    socio_equity: { participacion_max: number; prima_desarrollo_frac: number };
+    socio_equity: {
+      participacion_max: number; prima_desarrollo_frac: number;
+      /** M-02: el socio reembolsa su parte del desarrollo invertido al cierre financiero (por defecto true). */
+      reembolso_desarrollo?: boolean;
+      /** M-02: honorario de gestión de activos que paga el socio a la empresa por su parte (USD/kW-año). */
+      gestion_activos_usd_kw_ano?: number;
+    };
     credito_emergencia: { tasa: number; frac_valor_activos: number };
   };
   construccion: {

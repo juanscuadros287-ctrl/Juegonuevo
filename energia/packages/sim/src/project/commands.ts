@@ -20,6 +20,7 @@ import { insurancePremium, insuredValueUsd, worldLeadTimeFactor, worldPermitFact
 import { ppaTerminationPenalty } from './economics';
 import { drawBridge, repayBridge } from '../finance/bridge';
 import { devCostMult, financeModifiers, permitModifiers, repCause } from '../team/team';
+import { constructionCashPlan } from './cashPlan';
 
 export type ProjectCommand =
   | {
@@ -37,7 +38,14 @@ export type ProjectCommand =
   | { type: 'mitigateFinding'; projectId: string; findingId: string }
   | { type: 'selectSuppliers'; projectId: string; equipmentId: string; epcId: string; inverterId?: string; logisticsId?: string }
   | { type: 'arrangeFinancing'; projectId: string; lenderId: string; debtFraction: number; partnerShare: number }
-  | { type: 'startConstruction'; projectId: string }
+  | {
+    type: 'startConstruction'; projectId: string;
+    /**
+     * M-01: iniciar aunque el plan de caja diga que falta capital (la UI pide confirmación explícita). Sin `force`, el
+     * comando se rechaza con el faltante (ver `constructionCashPlan`).
+     */
+    force?: boolean;
+  }
   | { type: 'setMaintenancePolicy'; projectId: string; policy: 'preventivo' | 'correctivo' }
   | { type: 'sellProject'; projectId: string }
   | { type: 'abandonProject'; projectId: string }
@@ -204,6 +212,12 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
         if (!p.suppliers) return fail('Faltan proveedores.');
         if (openFindings(p).length) return fail('Hay hallazgos sin resolver.');
         if (p.bridge && state.company.cashUsd < p.bridge.outstandingUsd) return fail(`Hay que pagar antes el crédito puente (${fmtUsd(p.bridge.outstandingUsd)}).`);
+        // M-01: el aporte propio de la obra (con contingencia y margen de estructura) tiene que estar en la caja, como exige
+        // el banco al cierre (compromiso de capital del patrocinador). `force` lo omite (la UI pide confirmación).
+        if (!cmd.force) {
+          const plan = constructionCashPlan(state, ctx, p.id);
+          if (plan && !plan.ok) return fail(`${plan.message} Opciones: ${plan.suggestions.join(' ')}`);
+        }
         repayBridge(state, p, events, 'inicio de obra');
         const epc = ctx.data.suppliers[p.suppliers.epcId], eq = ctx.data.suppliers[p.suppliers.equipmentId];
         const planned = Math.round(drawDist(rng, tech.construccion_meses) * DAYS_PER_MONTH * (epc.factor_plazo ?? 1));
@@ -324,13 +338,26 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
   return r;
 }
 
+/**
+ * Entrada del socio al cierre financiero (M-02): reembolsa su parte del desarrollo invertido hasta hoy (como compra su
+ * participación en un proyecto listo para construir) y paga la prima de desarrollo (fee del desarrollador) sobre su aporte.
+ */
 export function payPartnerPremium(state: GameState, ctx: SimContext, p: Project, _events: SimEvent[]) {
   const f = p.financing!;
   if (f.partnerShare <= 0) return;
-  const c = ctx.data.countries[p.countryCode];
-  const premium = f.partnerShare * f.equityUsd * c.finanzas.socio_equity.prima_desarrollo_frac;
-  f.partnerPremiumUsd = premium;
-  postCash(state, 'prima_desarrollo', premium, `${p.name}: prima de desarrollo pagada por el socio`);
+  const t = partnerEntryTerms(ctx, p, f.partnerShare, f.equityUsd);
+  f.partnerPremiumUsd = t.premiumUsd;
+  f.partnerDevReimbursementUsd = t.reimbursementUsd;
+  postCash(state, 'prima_desarrollo', t.premiumUsd, `${p.name}: prima de desarrollo pagada por el socio`);
+  if (t.reimbursementUsd > 0) postCash(state, 'socio_aporte', t.reimbursementUsd, `${p.name}: el socio reembolsa su parte del desarrollo`);
+}
+
+/** Lo que paga un socio que entra con `share` del capital `equityUsd`: prima de desarrollo + reembolso del desarrollo. */
+export function partnerEntryTerms(ctx: SimContext, p: Pick<Project, 'countryCode' | 'devCostUsd'>, share: number, equityUsd: number) {
+  const se = ctx.data.countries[p.countryCode].finanzas.socio_equity;
+  const premiumUsd = share > 0 ? share * equityUsd * se.prima_desarrollo_frac : 0;
+  const reimbursementUsd = share > 0 && se.reembolso_desarrollo !== false ? share * p.devCostUsd : 0;
+  return { premiumUsd, reimbursementUsd, totalUsd: premiumUsd + reimbursementUsd };
 }
 
 export function decommission(state: GameState, ctx: SimContext, p: Project, events: SimEvent[], reason: string) {

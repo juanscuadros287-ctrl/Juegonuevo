@@ -23,6 +23,8 @@ import { actorIdOf } from '../business/actor';
 import { decideTeam } from './team';
 import { saleValuation } from '../project/valuation';
 import { bridgeQuote } from '../finance/bridge';
+import { constructionCashPlan } from '../project/cashPlan';
+import { partnerEntryTerms } from '../project/commands';
 
 /**
  * Toma de decisiones de un competidor IA. Recibe SU vista de actor y devuelve comandos normales
@@ -147,7 +149,8 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
     const c = ctx.data.countries[p.countryCode];
     // Si la caja no alcanza, busca más socio de capital (hasta el máximo del país) antes de rendirse.
     const factor = def.estrategia === 'agresiva' ? 0.6 : 1.1;
-    const ownNeed = (share: number) => capex * (1 - def.apalancamiento) * (1 - share) * factor + 60_000;
+    // M-02: al cierre el socio reembolsa su parte del desarrollo y paga la prima: entra caja que reduce lo que falta.
+    const ownNeed = (share: number) => capex * (1 - def.apalancamiento) * (1 - share) * factor + 60_000 - partnerEntryTerms(ctx, p, share, capex * (1 - def.apalancamiento)).totalUsd;
     let partner = def.socio;
     while (budget.cash < ownNeed(partner) && partner + 0.1 <= c.finanzas.socio_equity.participacion_max + 1e-9) partner = Math.round((partner + 0.1) * 10) / 10;
     if (budget.cash < ownNeed(partner) + (p.bridge?.outstandingUsd ?? 0)) {
@@ -166,7 +169,10 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
   }
   if (p.financing.status === 'cerrado') {
     const need = ownEquityNeed(p) * (def.estrategia === 'agresiva' ? 0.85 : 1.1);
-    if (budget.cash >= need) { budget.cash -= need; out.push({ type: 'startConstruction', projectId: id }); }
+    // M-01: el plan de caja de la obra (mismo cálculo que valida el comando). El agresivo arriesga con `force`.
+    const plan = constructionCashPlan(view, ctx, id);
+    const agresiva = def.estrategia === 'agresiva';
+    if (budget.cash >= need && (plan?.ok || agresiva)) { budget.cash -= need; out.push({ type: 'startConstruction', projectId: id, ...(agresiva && !plan?.ok ? { force: true } : {}) }); }
     else if (view.tick - p.financing.endTick > 270 && !p.contractId) out.push({ type: 'sellProject', projectId: id });
   }
   return out;

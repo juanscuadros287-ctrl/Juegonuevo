@@ -133,6 +133,8 @@ export interface Financing {
   equityUsd: number;
   feesUsd: number;
   partnerPremiumUsd: number;
+  /** M-02: reembolso del desarrollo invertido que pagó el socio al entrar (su parte de `devCostUsd`). */
+  partnerDevReimbursementUsd?: number;
   failReason?: string;
 }
 

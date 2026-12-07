@@ -156,7 +156,14 @@ export const countrySchema = z.object({
     prima_tecnologia: z.record(z.number()),
     prima_fuente: z.string().min(1),
     prestamistas: z.array(lenderSchema).min(1),
-    socio_equity: z.object({ participacion_max: prob01, prima_desarrollo_frac: z.number().nonnegative(), ...src }).refine(hasSource, srcMsg),
+    socio_equity: z.object({
+      participacion_max: prob01, prima_desarrollo_frac: z.number().nonnegative(),
+      /** M-02: el socio reembolsa su parte del desarrollo invertido al entrar (por defecto sí). */
+      reembolso_desarrollo: z.boolean().optional(),
+      /** M-02: honorario de gestión de activos que paga el socio por su parte (USD/kW-año). */
+      gestion_activos_usd_kw_ano: z.number().nonnegative().optional(),
+      ...src,
+    }).refine(hasSource, srcMsg),
     credito_emergencia: z.object({ tasa: z.number().nonnegative(), frac_valor_activos: prob01, ...src }).refine(hasSource, srcMsg),
   }),
   construccion: z.object({

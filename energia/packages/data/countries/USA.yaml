@@ -137,8 +137,8 @@ finanzas:
       requiere_ppa: true
       sigma_recurso_max: 0.035
       monto_min_usd: 15000000
-  socio_equity: { participacion_max: 0.8, prima_desarrollo_frac: 0.10, supuesto: "Fondos de infraestructura compran proyectos listos para construir con prima de 5–15 %" }
-  credito_emergencia: { tasa: 0.1, frac_valor_activos: 0.5, supuesto: "Línea corporativa de último recurso garantizada con activos" }
+  socio_equity: { participacion_max: 0.9, prima_desarrollo_frac: 0.10, reembolso_desarrollo: true, gestion_activos_usd_kw_ano: 4, supuesto: "Fondos de infraestructura entran al cierre financiero con hasta 90 % del capital (el desarrollador conserva 10–20 %): reembolsan su parte del desarrollo invertido y pagan una prima de desarrollo de ≈5–15 % de su aporte; el desarrollador cobra gestión de activos ≈2–6 USD/kW-año (NREL O&M/asset management 2023, transacciones de fondos en Latinoamérica)" }
+  credito_emergencia: { tasa: 0.1, frac_valor_activos: 0.5, supuesto: "Línea corporativa de último recurso con prenda de las acciones de las plantas en operación: hasta 50 % del patrimonio propio en ellas (valor neto menos la deuda de proyecto, que no tiene recurso a la empresa)" }
 
 construccion:
   meses_lluviosos: [5, 6]

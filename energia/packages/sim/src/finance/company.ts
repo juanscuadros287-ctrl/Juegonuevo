@@ -61,6 +61,10 @@ export const CATEGORIES = {
   inversion_social: { pnl: true, cash: 'operating', label: 'Inversión social en comunidades' },
   // Pulido del motor: intereses del crédito puente (capitalizados, sin caja hasta el pago)
   intereses_capitalizados: { pnl: true, cash: null, label: 'Intereses capitalizados (crédito puente)' },
+  // M-02: rutas de capital
+  gestion_activos: { pnl: true, cash: 'operating', label: 'Gestión de activos (honorario de socios)' },
+  dividendos_participacion: { pnl: true, cash: 'operating', label: 'Dividendos de participaciones minoritarias' },
+  ampliacion_capital: { pnl: false, cash: 'financing', label: 'Ampliación de capital (nuevos accionistas)' },
 } as const;
 export type Category = keyof typeof CATEGORIES;
 
@@ -95,6 +99,29 @@ export function operatingAssetsNet(state: GameState): number {
   return v;
 }
 
+/**
+ * Patrimonio propio en las plantas en operación: valor contable neto − deuda del proyecto (sin recurso), por la
+ * participación de la empresa. Es la garantía de una línea corporativa (prenda de acciones de las sociedades de proyecto).
+ */
+export function ownOperatingEquity(state: GameState): number {
+  let v = 0;
+  for (const p of state.projects) {
+    if (p.stage !== 'operacion' || !p.operation) continue;
+    const net = p.operation.grossAssetUsd - p.operation.accumulatedDepreciationUsd - (p.debt?.outstandingUsd ?? 0);
+    v += Math.max(0, net) * (1 - p.partnerShare);
+  }
+  return v;
+}
+
+/**
+ * Capacidad del crédito de emergencia: fracción del patrimonio propio en las plantas (la deuda de proyecto no tiene
+ * recurso a la empresa y ya está descontada de cada planta) menos el crédito de emergencia ya tomado.
+ * Antes se restaba toda la deuda de proyecto del 50 % del activo: con plantas apalancadas nunca había crédito.
+ */
+export function emergencyCreditCapacity(state: GameState, frac: number): number {
+  return frac * ownOperatingEquity(state) - state.finance.emergencyDebtUsd;
+}
+
 export interface BalanceSheet {
   cashUsd: number;
   /** Fase 3: caja inmovilizada en garantías bancarias (incluida en el activo total). */
@@ -115,7 +142,7 @@ export function balanceSheet(state: GameState): BalanceSheet {
     if (p.operation) op += p.operation.grossAssetUsd - p.operation.accumulatedDepreciationUsd;
     else if (p.construction) cons += p.devCostUsd + p.construction.spentUsd + p.construction.idcUsd;
     else dev += p.devCostUsd;
-    if (p.financing?.status === 'cerrado') partner += p.financing.partnerShare * p.financing.equityUsd;
+    if (p.financing?.status === 'cerrado') partner += p.financing.partnerShare * p.financing.equityUsd + (p.financing.partnerDevReimbursementUsd ?? 0);
   }
   const debt = totalDebt(state);
   const restricted = state.business?.restrictedCashUsd ?? 0;
@@ -169,7 +196,7 @@ export function closeMonth(state: GameState, ctx: SimContext, year: number, mont
   // Caja negativa: intento de crédito de emergencia; si no alcanza, cuenta para la quiebra
   if (state.company.cashUsd < 0) {
     const frac = country?.finanzas.credito_emergencia.frac_valor_activos ?? 0.5;
-    const capacity = frac * operatingAssetsNet(state) - totalDebt(state);
+    const capacity = emergencyCreditCapacity(state, frac);
     const need = -state.company.cashUsd + state.company.monthlyFixedCostUsd;
     if (capacity >= need) {
       f.emergencyDebtUsd += need;

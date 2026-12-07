@@ -23,6 +23,7 @@ export * from './project/requirements';
 export * from './project/economics';
 export * from './project/valuation';
 export * from './project/viability';
+export * from './project/cashPlan';
 export type { ProjectCommand } from './project/commands';
 export * from './selectors';
 // Fase 3

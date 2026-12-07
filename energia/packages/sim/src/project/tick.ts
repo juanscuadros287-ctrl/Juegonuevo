@@ -570,7 +570,13 @@ function operationMonthly(state: GameState, ctx: SimContext, p: Project, year: n
   if (p.partnerShare > 0) {
     const projTax = Math.max(0, revenue + capacityUsd + servicesUsd - opex - dep - interest) * c.impuestos.renta.base;
     const distributable = revenue + capacityUsd + servicesUsd - opex - interest - principal - projTax;
+    // M-02: el socio recibe su parte de la caja distribuible y, en los meses con déficit (estación seca, fallas, servicio
+    // de deuda), aporta su parte (llamado de capital del pacto de accionistas): la empresa solo cubre la suya.
     if (distributable > 0) postCash(state, 'socio_distribucion', -distributable * p.partnerShare, `${p.name}: dividendos del socio`);
+    else if (distributable < 0) postCash(state, 'socio_aporte', -distributable * p.partnerShare, `${p.name}: aporte del socio para cubrir el déficit del mes`);
+    // Gestión de activos: el socio paga a la empresa por operar y administrar la planta (su parte).
+    const am = (c.finanzas.socio_equity.gestion_activos_usd_kw_ano ?? 0) * p.mw * 1000 * p.partnerShare / 12 * infl;
+    if (am > 0) postCash(state, 'gestion_activos', am, `${p.name}: honorario de gestión de activos (socio)`);
   }
   const availability = op.month.days ? op.month.availSum / op.month.days : 0;
   op.history.push({ year, month, energyMwh: energy, revenueUsd: revenue + capacityUsd + servicesUsd - purchasesUsd, opexUsd: opex, availability,
