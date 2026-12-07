@@ -11,8 +11,8 @@ import {
 import { isTerminal } from '../src/project/helpers';
 import { ctx, data, newGame } from './helpers';
 
-export type Strategy = 'pasivo' | 'solar_conservador' | 'agresivo' | 'diversificado';
-export const STRATEGIES: Strategy[] = ['pasivo', 'solar_conservador', 'agresivo', 'diversificado'];
+export type Strategy = 'pasivo' | 'solar_conservador' | 'agresivo' | 'diversificado' | 'constructor';
+export const STRATEGIES: Strategy[] = ['pasivo', 'solar_conservador', 'agresivo', 'diversificado', 'constructor'];
 
 const baseDef = (o: Partial<CompetitorDef>): CompetitorDef => ({
   id: 'bot', nombre: 'Bot', estrategia: 'conservadora', estrategia_aparente: '', descripcion: '', caja_inicial_usd: 1_200_000, gastos_fijos_mensuales_usd: 18_500,
@@ -36,6 +36,13 @@ export const BOT_DEFS: Record<Exclude<Strategy, 'pasivo'>, CompetitorDef> = {
     proveedores: 'equilibrados', prob_ofertar: 0.5, reserva_meses: 5, vende: 'listo_para_construir',
     investigacion: { presupuesto_mensual_usd: 4_000, prioridades: ['mercado_regional', 'mercado_rep_dominicana', 'mercado_costa_rica', 'mercado_colombia', 'contrato_ppa_corporativo'] },
     expansion: { paises: ['DOM', 'CRI', 'COL'], caja_min_usd: 2_500_000 },
+  }),
+  // M-01/M-02: desarrolla, financia con deuda sin recurso y un socio de capital (60–90 %, el que su caja permita), construye
+  // y opera; nunca vende proyectos listos para construir. Vive del fee de desarrollo, de la gestión de activos y de su
+  // parte de los dividendos.
+  constructor: baseDef({
+    estrategia: 'conservadora', tecnologias: ['solar_fv'], margen_objetivo: 0.12, tasa_descuento: 0.09, apalancamiento: 0.7, socio: 0.6, max_proyectos: 1, mw: { min: 20, max: 30 },
+    proveedores: 'calidad', prob_ofertar: 0.2, reserva_meses: 6, vende: 'en_crisis', ronda_capital: { fraccion_valoracion: 0.6 },
   }),
 };
 

@@ -24,7 +24,7 @@ import { decideTeam } from './team';
 import { saleValuation } from '../project/valuation';
 import { bridgeQuote } from '../finance/bridge';
 import { constructionCashPlan } from '../project/cashPlan';
-import { partnerEntryTerms } from '../project/commands';
+import { equityQuote } from '../finance/equity';
 
 /**
  * Toma de decisiones de un competidor IA. Recibe SU vista de actor y devuelve comandos normales
@@ -88,7 +88,10 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
     if (f.status !== 'abierto') continue;
     const d = ctx.data.findings[f.id];
     if (!d.mitigable || f.attempts >= 2) return [{ type: p.devCostUsd > 150_000 ? 'sellProject' : 'abandonProject', projectId: id }];
-    if (spend(findingCostUsd(d, p.mw))) out.push({ type: 'mitigateFinding', projectId: id, findingId: f.id });
+    // Una mitigación que dejaría la caja con menos de un año de estructura no se paga: se vende o se abandona.
+    const cost = findingCostUsd(d, p.mw);
+    if (budget.cash - cost < 12 * def.gastos_fijos_mensuales_usd) return [{ type: p.devCostUsd > 150_000 ? 'sellProject' : 'abandonProject', projectId: id }];
+    if (spend(cost)) out.push({ type: 'mitigateFinding', projectId: id, findingId: f.id });
   }
   if (openFindings(p).length) return out;
   if (p.construction) return out;
@@ -143,28 +146,36 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
   const tech = ctx.data.technologies[p.techId];
   const daysLeft = p.ppa?.status === 'firmado' ? p.ppa.codDeadlineTick - view.tick : Infinity;
   const needDays = ((!p.financing || p.financing.status !== 'cerrado') ? 120 : 0) + tech.construccion_meses.base * 30.44 * 1.25 + 60;
-  if (def.vende !== 'nunca' && !p.contractId && daysLeft < needDays) return [...out, { type: 'sellProject', projectId: id }];
+  // Solo quien vive de vender proyectos listos para construir los vende por el plazo; «en crisis» vende solo sin caja.
+  if (def.vende === 'listo_para_construir' && !p.contractId && daysLeft < needDays) return [...out, { type: 'sellProject', projectId: id }];
   if (!p.financing || p.financing.status === 'fallido') {
     const capex = projectCapex(ctx, p, view).totalUsd;
     const c = ctx.data.countries[p.countryCode];
+    const dev = c.finanzas.prestamistas.find((l) => l.tipo === 'desarrollo');
+    const useDev = dev && p.ppa?.status === 'firmado' && p.estimate.sigma <= dev.sigma_recurso_max && capex * def.apalancamiento >= dev.monto_min_usd && def.estrategia !== 'agresiva';
+    const lender = useDev ? dev! : c.finanzas.prestamistas.find((l) => l.tipo === 'comercial')!;
+    const debt = Math.min(def.apalancamiento, lender.apalancamiento_max);
+    // M-01/M-02: lo que la obra exigirá con cada participación del socio, con el mismo plan de caja que valida
+    // `startConstruction` (deuda dimensionada como la dimensionará el banco, entrada del socio, contingencia y margen).
     // Si la caja no alcanza, busca más socio de capital (hasta el máximo del país) antes de rendirse.
-    const factor = def.estrategia === 'agresiva' ? 0.6 : 1.1;
-    // M-02: al cierre el socio reembolsa su parte del desarrollo y paga la prima: entra caja que reduce lo que falta.
-    const ownNeed = (share: number) => capex * (1 - def.apalancamiento) * (1 - share) * factor + 60_000 - partnerEntryTerms(ctx, p, share, capex * (1 - def.apalancamiento)).totalUsd;
+    const factor = def.estrategia === 'agresiva' ? 0.6 : 1;
+    const cashAvail = budget.cash + def.reserva_meses * def.gastos_fijos_mensuales_usd + committedEquity(view);
+    const ownNeed = (share: number) => {
+      const plan = constructionCashPlan(view, ctx, id, { partnerShare: share, debtFraction: debt, lenderId: lender.id });
+      return plan ? plan.requiredUsd * factor + lender.costo_asesores_usd.base : Infinity;
+    };
     let partner = def.socio;
-    while (budget.cash < ownNeed(partner) && partner + 0.1 <= c.finanzas.socio_equity.participacion_max + 1e-9) partner = Math.round((partner + 0.1) * 10) / 10;
-    if (budget.cash < ownNeed(partner) + (p.bridge?.outstandingUsd ?? 0)) {
+    while (cashAvail < ownNeed(partner) && partner + 0.1 <= c.finanzas.socio_equity.participacion_max + 1e-9) partner = Math.round((partner + 0.1) * 10) / 10;
+    if (cashAvail < ownNeed(partner)) {
       // Listo para construir con PPA pero sin caja para su parte: quien vende proyectos lo vende ya (esperar solo acerca
       // las multas por atraso del PPA y consume estructura); si no, tras 5 años.
       const sells = def.vende === 'listo_para_construir' && p.ppa?.status === 'firmado';
       if (sells || view.tick - p.createdTick > 365 * 5) out.push({ type: 'sellProject', projectId: id });
       return out;
     }
-    const dev = c.finanzas.prestamistas.find((l) => l.tipo === 'desarrollo');
-    const useDev = dev && p.ppa?.status === 'firmado' && p.estimate.sigma <= dev.sigma_recurso_max && capex * def.apalancamiento >= dev.monto_min_usd && def.estrategia !== 'agresiva';
-    const lender = useDev ? dev! : c.finanzas.prestamistas.find((l) => l.tipo === 'comercial')!;
-    const debt = Math.min(def.apalancamiento, lender.apalancamiento_max);
-    if (spend(lender.costo_asesores_usd.base)) out.push({ type: 'arrangeFinancing', projectId: id, lenderId: lender.id, debtFraction: debt, partnerShare: partner });
+    // Los asesores se pagan aunque la caja libre quede bajo la reserva: el cierre (socio y banco) trae la caja de la obra.
+    budget.cash -= lender.costo_asesores_usd.base;
+    out.push({ type: 'arrangeFinancing', projectId: id, lenderId: lender.id, debtFraction: debt, partnerShare: partner });
     return out;
   }
   if (p.financing.status === 'cerrado') {
@@ -265,7 +276,8 @@ export function decideCompetitor(view: GameState, ctx: SimContext, ai: AiContext
     }
   }
   if (crisis && !bridged && def.vende !== 'nunca') {
-    const dev = active.find((p) => !p.construction && !p.operation && p.sale?.status !== 'en_proceso' && p.devCostUsd > 50_000);
+    // No se vende un proyecto con el cierre financiero en curso o firmado: ese cierre es justamente lo que trae caja.
+    const dev = active.find((p) => !p.construction && !p.operation && p.sale?.status !== 'en_proceso' && p.devCostUsd > 50_000 && (!p.financing || p.financing.status === 'fallido'));
     if (dev) cmds.push({ type: 'sellProject', projectId: dev.id });
   }
 
@@ -296,6 +308,13 @@ export function decideCompetitor(view: GameState, ctx: SimContext, ai: AiContext
 
   // Proyecto especulativo nuevo (en el país de origen o en uno donde ya tiene presencia)
   const devCount = active.filter((p) => !p.construction && !p.operation).length;
+  // M-02: ronda de capital para seguir creciendo cuando ya opera y la caja no alcanza para desarrollar otro proyecto.
+  if (def.ronda_capital && !crisis && devCount === 0 && budget.cash < 600_000 && view.company.equityRound?.status !== 'en_proceso'
+    && active.some((p) => p.operation)) {
+    const q0 = equityQuote(view, ctx, 0);
+    const amount = Math.round(Math.min(q0.maxUsd, def.ronda_capital.fraccion_valoracion * q0.preMoneyUsd) / 1000) * 1000;
+    if (amount >= q0.minUsd && equityQuote(view, ctx, amount).available) { cmds.push({ type: 'raiseEquity', amountUsd: amount }); budget.cash -= q0.advisorsUsd; }
+  }
   if (!crisis && devCount < def.max_proyectos && budget.cash > 600_000 && created === 0 && rng.chance(0.25)) {
     const markets = [view.company.homeCountry, ...Object.keys(view.business.presence ?? {}).filter((iso) => hasPresence(view, iso)).sort()];
     const country = markets.length > 1 ? markets[Math.floor(rng.next() * markets.length)] : markets[0];

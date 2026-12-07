@@ -132,7 +132,7 @@ export function constructionCashPlan(state: GameState, ctx: SimContext, projectI
         debt = bankDebtSizing(state, ctx, p, { lenderId: l.id, budgetUsd: budget, rate: f?.status === 'en_proceso' ? f.rate : c.finanzas.tasa_libre_riesgo.base + l.spread.base, tenorYears: l.plazo_anos, dscr, requestedFraction: frac }).debtUsd;
       } catch { /* sin datos de mercado: se usa la fracción pedida */ }
     }
-    partnerEntry = partnerEntryTerms(ctx, p, share, budget - debt).totalUsd;
+    partnerEntry = partnerEntryTerms(state, ctx, p, share, budget - debt).totalUsd;
   }
   const equity = budget - debt;
   const partnerEquity = equity * share;

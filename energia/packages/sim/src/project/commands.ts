@@ -13,7 +13,7 @@ import { recordOrder, supplierLeadFactor, supplierReliability } from '../supply/
 import { drawDays, drawDist, findingCostUsd, permitCostUsd, studyCostUsd } from './outcomes';
 import { financingBlockers, openFindings, permitBlockers, permitGroupApplicable, permitGroupApproved, studyBlockers } from './requirements';
 import { DAYS_PER_MONTH, fmtUsd, isTerminal, note, payDev, updateStage } from './helpers';
-import { bookValue } from './valuation';
+import { bookValue, saleValuation } from './valuation';
 import type { Project } from './types';
 import type { DispatchPolicy } from '../market/dispatch';
 import { insurancePremium, insuredValueUsd, worldLeadTimeFactor, worldPermitFactor, type InsuranceCoverage } from '../world/events';
@@ -355,13 +355,16 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
 }
 
 /**
- * Entrada del socio al cierre financiero (M-02): reembolsa su parte del desarrollo invertido hasta hoy (como compra su
- * participación en un proyecto listo para construir) y paga la prima de desarrollo (fee del desarrollador) sobre su aporte.
+ * Entrada del socio al cierre financiero (M-02): compra su participación en el proyecto listo para construir. Reembolsa
+ * su parte del desarrollo invertido hasta hoy y paga una prima de desarrollo (el fee del desarrollador): la mayor entre
+ * `prima_desarrollo_frac` de su aporte de capital y su parte de la plusvalía que un comprador pagaría por el proyecto
+ * (`saleValuation` − desarrollo invertido). Así entrar con un socio equivale a vender esa parte del proyecto al mismo
+ * valor que pagaría un comprador, conservando el resto para construirlo y operarlo.
  */
 export function payPartnerPremium(state: GameState, ctx: SimContext, p: Project, _events: SimEvent[]) {
   const f = p.financing!;
   if (f.partnerShare <= 0) return;
-  const t = partnerEntryTerms(ctx, p, f.partnerShare, f.equityUsd);
+  const t = partnerEntryTerms(state, ctx, p, f.partnerShare, f.equityUsd);
   f.partnerPremiumUsd = t.premiumUsd;
   f.partnerDevReimbursementUsd = t.reimbursementUsd;
   postCash(state, 'prima_desarrollo', t.premiumUsd, `${p.name}: prima de desarrollo pagada por el socio`);
@@ -369,11 +372,14 @@ export function payPartnerPremium(state: GameState, ctx: SimContext, p: Project,
 }
 
 /** Lo que paga un socio que entra con `share` del capital `equityUsd`: prima de desarrollo + reembolso del desarrollo. */
-export function partnerEntryTerms(ctx: SimContext, p: Pick<Project, 'countryCode' | 'devCostUsd'>, share: number, equityUsd: number) {
+export function partnerEntryTerms(state: GameState, ctx: SimContext, p: Project, share: number, equityUsd: number) {
   const se = ctx.data.countries[p.countryCode].finanzas.socio_equity;
-  const premiumUsd = share > 0 ? share * equityUsd * se.prima_desarrollo_frac : 0;
-  const reimbursementUsd = share > 0 && se.reembolso_desarrollo !== false ? share * p.devCostUsd : 0;
-  return { premiumUsd, reimbursementUsd, totalUsd: premiumUsd + reimbursementUsd };
+  if (share <= 0) return { premiumUsd: 0, reimbursementUsd: 0, totalUsd: 0, valuationUsd: 0 };
+  let valuation = 0;
+  try { valuation = p.construction || p.operation ? 0 : saleValuation(state, ctx, p).valueUsd; } catch { valuation = 0; }
+  const premiumUsd = Math.max(share * equityUsd * se.prima_desarrollo_frac, share * (valuation - p.devCostUsd));
+  const reimbursementUsd = se.reembolso_desarrollo !== false ? share * p.devCostUsd : 0;
+  return { premiumUsd, reimbursementUsd, totalUsd: premiumUsd + reimbursementUsd, valuationUsd: valuation };
 }
 
 export function decommission(state: GameState, ctx: SimContext, p: Project, events: SimEvent[], reason: string) {

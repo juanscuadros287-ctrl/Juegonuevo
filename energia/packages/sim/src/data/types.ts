@@ -503,6 +503,11 @@ export interface CompetitorDef {
   investigacion: { presupuesto_mensual_usd: number; prioridades: string[] };
   /** Fase 4: países a los que se expande cuando los tiene investigados y le sobra caja. */
   expansion?: { paises: string[]; caja_min_usd: number };
+  /**
+   * M-02: amplía capital con nuevos accionistas (`raiseEquity`) cuando ya opera alguna planta, no tiene proyectos en
+   * desarrollo y la caja no alcanza para empezar otro: pide esta fracción de la valoración antes del dinero.
+   */
+  ronda_capital?: { fraccion_valoracion: number };
 }
 
 export interface CandidateSiteDef { nombre: string; pais: string; tecnologia: string; lat: number; lon: number }

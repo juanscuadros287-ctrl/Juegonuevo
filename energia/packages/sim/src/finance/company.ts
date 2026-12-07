@@ -121,6 +121,13 @@ export function emergencyCreditCapacity(state: GameState, frac: number): number 
   return frac * ownOperatingEquity(state) - state.finance.emergencyDebtUsd;
 }
 
+/** Patrimonio contable de un proyecto (activo − deuda del proyecto, incluido el crédito puente). */
+export function projectNetAssets(p: Project): number {
+  const assets = p.operation ? p.operation.grossAssetUsd - p.operation.accumulatedDepreciationUsd
+    : p.construction ? p.devCostUsd + p.construction.spentUsd + p.construction.idcUsd : p.devCostUsd;
+  return assets - (p.debt?.outstandingUsd ?? 0) - (p.bridge?.outstandingUsd ?? 0);
+}
+
 export interface BalanceSheet {
   cashUsd: number;
   /** Fase 3: caja inmovilizada en garantías bancarias (incluida en el activo total). */
@@ -141,7 +148,8 @@ export function balanceSheet(state: GameState): BalanceSheet {
     if (p.operation) op += p.operation.grossAssetUsd - p.operation.accumulatedDepreciationUsd;
     else if (p.construction) cons += p.devCostUsd + p.construction.spentUsd + p.construction.idcUsd;
     else dev += p.devCostUsd;
-    if (p.financing?.status === 'cerrado') partner += p.financing.partnerShare * p.financing.equityUsd + (p.financing.partnerDevReimbursementUsd ?? 0);
+    // Participación de los socios (interés minoritario): su parte del patrimonio contable de cada proyecto (activo − deuda).
+    if (p.partnerShare > 0) partner += p.partnerShare * projectNetAssets(p);
   }
   const debt = totalDebt(state);
   const restricted = state.business?.restrictedCashUsd ?? 0;

@@ -3,7 +3,7 @@ import type { SimContext } from '../core/context';
 import type { SimEvent } from '../core/events';
 import type { GameDate } from '../core/calendar';
 import type { Rng } from '../core/rng';
-import { accrue, postCash } from '../finance/company';
+import { accrue, postCash, projectNetAssets } from '../finance/company';
 import { annuityPayment } from '../finance/math';
 import { capacityFactor } from '../tech/capacityFactor';
 import { expectedAvailability, landHa } from '../tech/costs';
@@ -33,7 +33,7 @@ import { buildModifiers, omModifiers, permitModifiers, ppaModifiers, ppaSuccessP
 /** M-03: cola del texto de un resultado malo: probabilidad y qué la mejoraría. */
 function oddsTail(o: Odds | undefined): string {
   if (!o || o.p === null) return '';
-  return ` Probabilidad ${Math.round(o.p * 100)} % (${o.factors.map((f) => f.mult !== undefined ? `${f.label.split(' (')[0]} ×${f.mult.toFixed(2).replace('.', ',')}` : f.value !== undefined && f.value <= 1 ? `${f.label} ${Math.round(f.value * 100)} %` : f.label).join('; ')}).${o.improve[0] ? ` ${o.improve[0]}` : ''}`;
+  return ` Probabilidad de un resultado favorable: ${Math.round(o.p * 100)} % (${o.factors.map((f) => f.mult !== undefined ? `${f.label.split(' (')[0]} ×${f.mult.toFixed(2).replace('.', ',')}` : f.value !== undefined && f.value <= 1 ? `${f.label} ${Math.round(f.value * 100)} %` : f.label).join('; ')}).${o.improve[0] ? ` ${o.improve[0]}` : ''}`;
 }
 
 /** Avance diario de un proyecto (`day` = día que acaba de transcurrir). */
@@ -160,10 +160,8 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       const dShare = sold;
       postCash(state, 'venta_activos', value, `${p.name}: venta del ${Math.round(sold * 100)} %`);
       postCash(state, 'desarrollo_gasto', -fee, `${p.name}: comisión de venta`);
-      // Resultado contra la parte del capital y del desarrollo reembolsado que pasa al comprador.
-      const basis = dShare * (f.equityUsd + p.devCostUsd);
-      accrue(state, 'resultado_venta', value - basis);
-      f.partnerDevReimbursementUsd = (f.partnerDevReimbursementUsd ?? 0) + dShare * p.devCostUsd;
+      // Resultado contra la parte del patrimonio contable del proyecto que pasa al comprador.
+      accrue(state, 'resultado_venta', value - dShare * projectNetAssets(p));
       f.partnerShare = 1 - keep;
       p.partnerShare = 1 - keep;
       (p.stakeSales ??= []).push({ tick: t, stakeSold: sold, priceUsd: value });
