@@ -23,7 +23,7 @@ import { actorIdOf } from '../business/actor';
 import { decideTeam } from './team';
 import { saleValuation } from '../project/valuation';
 import { bridgeQuote } from '../finance/bridge';
-import { constructionCashPlan } from '../project/cashPlan';
+import { constructionCashPlan, monthlyStructureUsd } from '../project/cashPlan';
 import { equityQuote } from '../finance/equity';
 
 /**
@@ -160,9 +160,12 @@ function projectSteps(view: GameState, ctx: SimContext, p: Project, ai: AiContex
     // Si la caja no alcanza, busca más socio de capital (hasta el máximo del país) antes de rendirse.
     const factor = def.estrategia === 'agresiva' ? 0.6 : 1;
     const cashAvail = budget.cash + def.reserva_meses * def.gastos_fijos_mensuales_usd + committedEquity(view);
+    // Quien vive de vender proyectos listos para construir solo construye si después le queda caja para dos años de
+    // estructura (seguir desarrollando); si no, vende el proyecto.
+    const keep = def.vende === 'listo_para_construir' ? 24 * monthlyStructureUsd(view, ctx) : 0;
     const ownNeed = (share: number) => {
       const plan = constructionCashPlan(view, ctx, id, { partnerShare: share, debtFraction: debt, lenderId: lender.id });
-      return plan ? plan.requiredUsd * factor + lender.costo_asesores_usd.base : Infinity;
+      return plan ? plan.requiredUsd * factor + lender.costo_asesores_usd.base + keep : Infinity;
     };
     let partner = def.socio;
     while (cashAvail < ownNeed(partner) && partner + 0.1 <= c.finanzas.socio_equity.participacion_max + 1e-9) partner = Math.round((partner + 0.1) * 10) / 10;
@@ -308,6 +311,12 @@ export function decideCompetitor(view: GameState, ctx: SimContext, ai: AiContext
 
   // Proyecto especulativo nuevo (en el país de origen o en uno donde ya tiene presencia)
   const devCount = active.filter((p) => !p.construction && !p.operation).length;
+  // Rotación de activos: quien vive de vender proyectos y se queda sin caja para desarrollar otro vende la planta que
+  // opera (una planta en operación encuentra comprador casi siempre) para volver a desarrollar.
+  if (def.vende === 'listo_para_construir' && !crisis && devCount === 0 && budget.cash < 600_000) {
+    const plant = active.find((p) => p.operation && p.sale?.status !== 'en_proceso');
+    if (plant) cmds.push({ type: 'sellProject', projectId: plant.id });
+  }
   // M-02: ronda de capital para seguir creciendo cuando ya opera y la caja no alcanza para desarrollar otro proyecto.
   if (def.ronda_capital && !crisis && devCount === 0 && budget.cash < 600_000 && view.company.equityRound?.status !== 'en_proceso'
     && active.some((p) => p.operation)) {

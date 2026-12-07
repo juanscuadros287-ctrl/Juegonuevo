@@ -15,7 +15,8 @@ beforeAll(() => {
   runs.solar_conservador = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('solar_conservador', s, YEARS));
   runs.agresivo = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('agresivo', s, YEARS));
   runs.diversificado = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('diversificado', s, YEARS));
-}, 300_000);
+  runs.constructora = [1, 2, 3, 4, 5, 6].map((s) => runStrategy('constructora', s, YEARS));
+}, 600_000);
 
 describe('Balance global (15 años, varias semillas)', () => {
   it('pasivo: pierde dinero cada año y quiebra en pocos años', () => {
@@ -56,8 +57,21 @@ describe('Balance global (15 años, varias semillas)', () => {
     }
   });
 
+  it('constructor: desarrolla, financia con socio y deuda sin recurso y opera plantas; sobrevive en ≥ 4 de 6 semillas', () => {
+    const alive = runs.constructora.filter((r) => !r.bankrupt);
+    expect(alive.length).toBeGreaterThanOrEqual(4);
+    for (const r of alive) {
+      const plants = r.projects.filter((x) => x.endsWith(':operacion')).length;
+      expect(plants, `semilla ${r.seed}`).toBeGreaterThanOrEqual(1);
+      expect(r.operatingMw).toBeGreaterThan(0);
+      expect(r.finalEquityUsd / r.initialCashUsd).toBeGreaterThan(1.5);
+    }
+    // La mayoría de las que sobreviven opera 2 o más plantas.
+    expect(alive.filter((r) => r.projects.filter((x) => x.endsWith(':operacion')).length >= 2).length).toBeGreaterThanOrEqual(Math.ceil(alive.length / 2));
+  });
+
   it('las IA terminan con resultados variados y ninguna domina siempre', () => {
-    const all = [...runs.solar_conservador, ...runs.diversificado, ...runs.agresivo].filter((r) => !r.bankrupt);
+    const all = [...runs.solar_conservador, ...runs.diversificado, ...runs.agresivo, ...runs.constructora].filter((r) => !r.bankrupt);
     const winners = new Set(all.map((r) => [...r.ai].sort((a, b) => b.equityMultiple - a.equityMultiple)[0].name));
     expect(winners.size).toBeGreaterThanOrEqual(2);
     for (const r of all) {
