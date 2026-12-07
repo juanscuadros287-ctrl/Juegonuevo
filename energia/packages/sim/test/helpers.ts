@@ -33,6 +33,8 @@ export interface PilotOptions {
   ppaChannel?: string | null;
   /** Medición de recurso preferida (por defecto la más precisa). */
   preferCheapMeasurement?: boolean;
+  /** Inicia la obra aunque el plan de caja diga que falta capital (`startConstruction.force`). */
+  forceConstruction?: boolean;
 }
 
 /**
@@ -68,6 +70,7 @@ export function pilot(state: GameState, projectId: string, o: PilotOptions = {})
     cmds.push({ type: 'arrangeFinancing', projectId, lenderId: o.lenderId ?? 'banco_comercial', debtFraction: o.debtFraction ?? 0.7, partnerShare: o.partnerShare ?? 0 });
   }
   if (d.canStartConstruction.ok) cmds.push({ type: 'startConstruction', projectId });
+  else if (o.forceConstruction && d.canStartConstruction.forceable) cmds.push({ type: 'startConstruction', projectId, force: true });
   return cmds;
 }
 

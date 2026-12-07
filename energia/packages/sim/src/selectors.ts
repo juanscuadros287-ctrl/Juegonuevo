@@ -1,3 +1,5 @@
+import { constructionCashPlan, type ConstructionCashPlan } from './project/cashPlan';
+import { isTerminal } from './project/helpers';
 /**
  * Selectores de solo lectura para la UI. No modifican el estado ni consumen RNG.
  * Nunca exponen el recurso real oculto (Site.realFactor / Operation.fcReal).
@@ -212,7 +214,15 @@ export interface ProjectDetail {
   saleValueUsd: number;
   risks: { id: string; nombre: string; descripcion: string }[];
   canFinance: { ok: boolean; blockers: string[] };
-  canStartConstruction: { ok: boolean; blockers: string[] };
+  canStartConstruction: {
+    ok: boolean; blockers: string[];
+    /** M-01: faltante de capital para la obra (0 si alcanza). */
+    cashShortfallUsd?: number;
+    /** M-01: el único bloqueo es la caja: `startConstruction { force: true }` la inicia igual (pedir confirmación). */
+    forceable?: boolean;
+  };
+  /** M-01: plan de caja de la obra (aporte propio mensual vs. caja y proyección); sin él en operación o cerrado. */
+  cashPlan?: ConstructionCashPlan;
 }
 
 export interface SupplierOption {
@@ -325,6 +335,10 @@ export function selectProjectDetail(state: GameState, ctx: SimContext, projectId
   if (p.financing?.status !== 'cerrado') csBlockers.push('Falta el cierre financiero.');
   if (openFindings(p).length) csBlockers.push('Hay hallazgos sin resolver.');
   if (k) csBlockers.push('La obra ya empezó.');
+  // M-01: plan de caja de la obra (aporte propio frente a la caja). Si es el único bloqueo, se puede forzar (`force`).
+  const cashPlan = !p.operation && !isTerminal(p) ? constructionCashPlan(state, ctx, p.id) : undefined;
+  const cashBlocked = !k && p.financing?.status === 'cerrado' && cashPlan !== undefined && !cashPlan.ok;
+  if (cashBlocked) csBlockers.push(cashPlan!.message);
 
   return {
     summary, techName: tech.nombre, countryName: c.nombre, countryCode: p.countryCode,
@@ -360,7 +374,8 @@ export function selectProjectDetail(state: GameState, ctx: SimContext, projectId
     saleValueUsd: active ? saleValueUsd(state, ctx, p) * (1 - p.partnerShare) : 0,
     risks: tech.riesgos,
     canFinance: { ok: fcBlockers.length === 0 && !(p.financing && p.financing.status !== 'fallido'), blockers: fcBlockers },
-    canStartConstruction: { ok: csBlockers.length === 0, blockers: csBlockers },
+    canStartConstruction: { ok: csBlockers.length === 0, blockers: csBlockers, cashShortfallUsd: cashBlocked ? cashPlan!.shortfallUsd : 0, forceable: cashBlocked && csBlockers.length === 1 },
+    cashPlan,
   };
 }
 

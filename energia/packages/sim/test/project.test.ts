@@ -262,7 +262,9 @@ describe('Economía de la empresa', () => {
   it('sobreapalancarse puede quebrar: obra grande con poca caja ⇒ quiebra y fin de la partida', () => {
     const s = newGame(7, 20_000_000);
     step(s, [create('eolica_tierra', 45, SITES.eolica)], ctx);
-    const ev = runWithPilot(s, 365 * 8);
+    // M-01: sin `force` el plan de caja rechaza la obra; forzándola, la quiebra llega igual.
+    const ev = runWithPilot(s, 365 * 8, { forceConstruction: true });
+    expect(ev.some((e) => e.type === 'commandRejected' && /Falta capital/.test(e.error))).toBe(false);
     const b = ev.find((e) => e.type === 'bankruptcy');
     expect(b).toBeDefined();
     expect(s.finance.bankrupt).toBe(true);

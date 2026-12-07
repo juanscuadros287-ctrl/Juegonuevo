@@ -301,9 +301,14 @@ export function permitModifiers(state: GameState, ctx: SimContext, p: Project, d
   const t = ctx.data.team;
   if (!t) return NEUTRAL_PERMIT;
   const social = isSocialPermit(ctx, d);
-  const gl = teamGain(state, ctx, 'permisos', { projectId: p.id });
-  const g = social ? 0.4 * gl + 0.6 * teamGain(state, ctx, 'social', { projectId: p.id }) : gl;
-  const f = social ? repFactor(repOf(state, ctx, 'comunidad', p.countryCode), t.reputacion.efectos.social_aprobacion.base) : 1;
+  return permitModFromGains(t, social, teamGain(state, ctx, 'permisos', { projectId: p.id }), social ? teamGain(state, ctx, 'social', { projectId: p.id }) : 0,
+    repOf(state, ctx, 'comunidad', p.countryCode));
+}
+
+/** Fórmula de `permitModifiers` con las ganancias explícitas (la usan también las explicaciones de M-03). */
+export function permitModFromGains(t: TeamDef, social: boolean, gPermits: number, gSocial: number, repCommunity: number): PermitMod {
+  const g = social ? 0.4 * gPermits + 0.6 * gSocial : gPermits;
+  const f = social ? repFactor(repCommunity, t.reputacion.efectos.social_aprobacion.base) : 1;
   return {
     approve: (1 + (social ? k(t, 'social_aprobacion') : k(t, 'permisos_aprobacion')) * g) * f,
     reject: (1 - k(t, 'permisos_rechazo') * g) / f,
@@ -312,13 +317,22 @@ export function permitModifiers(state: GameState, ctx: SimContext, p: Project, d
   };
 }
 
+/** Ganancia que daría una persona propia de habilidad `skill` con 8 años de experiencia dedicada al área (para «qué la mejoraría»). */
+export function gainForSkill(ctx: SimContext, skill: number): number {
+  const ext = ctx.data.team?.puntaje_externo.base ?? 35;
+  return Math.max(0, Math.min(1, (skill * expFactor(ctx, 8) - ext) / (100 - ext)));
+}
+
 export interface StudyMod { block: number; worse: number; sigma: number; dry: number }
 export const NEUTRAL_STUDY: StudyMod = { block: 1, worse: 1, sigma: 1, dry: 1 };
 
 export function studyModifiers(state: GameState, ctx: SimContext, p: Project): StudyMod {
   const t = ctx.data.team;
   if (!t) return NEUTRAL_STUDY;
-  const g = teamGain(state, ctx, 'recurso', { projectId: p.id });
+  return studyModFromGain(t, teamGain(state, ctx, 'recurso', { projectId: p.id }));
+}
+
+export function studyModFromGain(t: TeamDef, g: number): StudyMod {
   return { block: 1 - k(t, 'recurso_bloqueo') * g, worse: 1 - k(t, 'recurso_peor') * g, sigma: 1 - k(t, 'recurso_sigma') * g, dry: 1 - k(t, 'recurso_pozo_seco') * g };
 }
 
@@ -356,10 +370,16 @@ export interface PpaMod { success: number; price: number }
 export function ppaModifiers(state: GameState, ctx: SimContext, p: Project): PpaMod {
   const t = ctx.data.team;
   if (!t) return { success: 1, price: 1 };
-  return {
-    success: 1 + k(t, 'mercado_ppa_exito') * teamGain(state, ctx, 'ofertas', { projectId: p.id, countryCode: p.countryCode }),
-    price: 1 + k(t, 'mercado_ppa_precio') * teamGain(state, ctx, 'mercado', { projectId: p.id, countryCode: p.countryCode }),
-  };
+  return ppaModFromGains(t, teamGain(state, ctx, 'ofertas', { projectId: p.id, countryCode: p.countryCode }), teamGain(state, ctx, 'mercado', { projectId: p.id, countryCode: p.countryCode }));
+}
+
+export function ppaModFromGains(t: TeamDef, gOffers: number, gMarket: number): PpaMod {
+  return { success: 1 + k(t, 'mercado_ppa_exito') * gOffers, price: 1 + k(t, 'mercado_ppa_precio') * gMarket };
+}
+
+/** Probabilidad de cerrar un PPA en un canal con el modificador del equipo (tope: la mayor entre la base y 95 %). */
+export function ppaSuccessProbability(base: number, success: number): number {
+  return Math.min(Math.max(base, 0.95), base * success);
 }
 
 export interface OmMod { failures: number; repair: number }
