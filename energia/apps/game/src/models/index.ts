@@ -15,7 +15,7 @@ import { baterias, eficiencia_industrial, hidrogeno, linea_transmision, subestac
 
 export type { PlantKind, PlantStage, PlantVisualState, DetailLevel, PlantDef, Ctx } from './types';
 export { createTransmissionLine, TransmissionLineObject, type TransmissionLineOptions } from './lines';
-export { createModelLights, disposeModelCache, registerGeometry } from './kit';
+export { createModelLights, disposeModelCache, registerGeometry, setGlowBoost } from './kit';
 
 /** Registro de modelos: añadir aquí un PlantDef nuevo (ver docs/MODELOS.md). */
 export const PLANT_DEFS: Record<PlantKind, PlantDef> = {

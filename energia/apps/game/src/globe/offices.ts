@@ -18,14 +18,18 @@ function officeTexture(level: OfficeLevelId, upgrading: boolean): THREE.Texture 
   let t = cache.get(key);
   if (t) return t;
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
+  c.width = c.height = 128;
   const g = c.getContext('2d')!;
+  g.scale(2, 2);
+  g.shadowColor = 'rgba(0,0,0,.5)';
+  g.shadowBlur = 5;
   const col = OFFICE_COLOR[level];
   const r = level === 'sede' ? 28 : level === 'oficina' ? 25 : 21;
   g.beginPath();
   g.roundRect(32 - r, 32 - r, 2 * r, 2 * r, 9);
   g.fillStyle = 'rgba(8,18,30,.9)';
   g.fill();
+  g.shadowColor = 'transparent';
   g.lineWidth = 4;
   g.strokeStyle = col;
   if (upgrading) g.setLineDash([7, 5]);
@@ -53,9 +57,11 @@ export class OfficeMarks {
   }
 
   private frame = (_dt: number, cam: THREE.PerspectiveCamera) => {
-    const d = cam.position.length();
-    const s = THREE.MathUtils.clamp(0.026 * (d / 2.2), 0.009, 0.055);
-    for (const it of this.items) it.sprite.scale.setScalar(it.level === 'sede' ? s * 1.2 : it.level === 'oficina' ? s : s * 0.9);
+    // tamaño constante en pantalla (antes crecía hasta tapar el país al acercarse)
+    for (const it of this.items) {
+      const px = it.level === 'sede' ? 30 : it.level === 'oficina' ? 26 : 22;
+      it.sprite.scale.setScalar(this.globe.pixelsToWorld(px, cam.position.distanceTo(it.pos)));
+    }
   };
 
   set(marks: readonly OfficeMark[]) {

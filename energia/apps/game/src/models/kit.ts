@@ -153,12 +153,22 @@ export function mat(k: MatKind): THREE.Material {
     case 'solid': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: r, metalness: 0 }); break;
     case 'solid2': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: r, metalness: 0, side: THREE.DoubleSide }); break;
     case 'gloss': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.32, metalness: 0.25 }); break;
-    case 'glow': m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); break;
+    case 'glow': m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(glowBoost), toneMapped: false }); break;
     case 'water': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.88 }); break;
     case 'puff': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, transparent: true, opacity: 0.72, depthWrite: false }); break;
   }
   matCache.set(k, m);
   return m;
+}
+let glowBoost = 1;
+/**
+ * Multiplica el brillo de las luces (material `glow`). Con bloom (HDR) el globo usa > 1 para que solo las luces
+ * superen el umbral; sin post-proceso queda en 1 (si no, los colores se saturarían a blanco).
+ */
+export function setGlowBoost(k: number) {
+  glowBoost = k;
+  const m = matCache.get('glow') as THREE.MeshBasicMaterial | undefined;
+  m?.color.setScalar(k);
 }
 const lineMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
 

@@ -21,6 +21,43 @@ export const theme = {
     ambient: 0.62,
     sun: 0.55,
     layerOpacity: 0.82,
+    // --- mejoras gráficas (docs/GRAFICOS.md) ---
+    snow: '#f3f6f9',
+    /** Plataforma costera (agua poco profunda junto a la costa) y línea de espuma. */
+    oceanShelf: '#2f86a6',
+    foam: '#d9f2ff',
+    /** Brillo especular del mar (0 = mate) y tamaño del reflejo (exponente). */
+    oceanSpecular: 0.7,
+    oceanGloss: 420,
+    /** Relieve: inclinación de las facetas según la capa `relieve` (0 = plano). */
+    relief: 1.2,
+    /** Variación de brillo por faceta (estilo low-poly; 0 = ninguna). */
+    facetJitter: 0.025,
+    /** Atmósfera: color al atardecer (terminador) y grosor del borde sobre el globo. */
+    atmosphereSunset: '#ff9d5c',
+    atmosphereRim: 0.45,
+    /** Noche (solo con ciclo día/noche): luz ambiente del lado oscuro y luces de ciudades. */
+    nightAmbient: 0.1,
+    cityLights: '#ffc46b',
+    cityLightsIntensity: 1.6,
+    /** Fondo del espacio (centro y borde del degradado; igual al de theme.css) y estrellas. */
+    spaceCenter: '#12263d',
+    spaceEdge: '#08121e',
+    stars: 2600,
+    starColor: '#d4e2ff',
+    /** Nubes (calidad media/alta): color, opacidad y velocidad de giro (rad/s). */
+    cloud: '#ffffff',
+    cloudOpacity: 0.7,
+    cloudSpeed: 0.004,
+    /** Resaltado al pasar el mouse sobre un país y una celda. */
+    hover: '#ffffff',
+    hoverFill: 0.12,
+    /** Bloom (calidad alta): intensidad, radio y umbral (solo lo que brilla por encima de 1 en HDR). */
+    bloomStrength: 0.55,
+    bloomRadius: 0.35,
+    bloomThreshold: 1.05,
+    /** Duración de la transición entre capas (s). */
+    layerFade: 0.45,
   },
   /** Facetas del globo: cuanto menor, más "low-poly". */
   globeDetail: 28,

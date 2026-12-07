@@ -1,10 +1,14 @@
 /**
  * Fase 5: marcadores sobre el globo
  * - oportunidades del mercado (`OpportunityView.location`, aproximada): rombo celeste (ámbar si ya ofertaste); clic → Mercado;
- * - eventos del mundo activos: contorno pulsante del país afectado con el color del tipo de evento y un ícono en su centro
- *   (los globales no se marcan en el mapa: van en la barra y en la ventana Mundo). Clic en el ícono → Mundo.
+ * - eventos del mundo activos: zona afectada como casquete sobre la esfera (región del motor `WorldEventView.region`
+ *   con su radio, o la región del país), con borde nítido y una onda que se expande si es grave; contorno grueso del
+ *   país con el color del tipo de evento e ícono en el centro de la zona (los globales no se marcan en el mapa: van
+ *   en la barra y en la ventana Mundo). Clic en el ícono → Mundo.
+ * Los íconos tienen tamaño constante en pantalla (legibles a cualquier zoom).
  */
 import * as THREE from 'three';
+import type { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import type { WorldEventView } from '@voltaje/sim';
 import type { CountryShape, World } from '../world/loadWorld';
 import type { OpportunityMark } from '../worker/protocol';
@@ -12,23 +16,24 @@ import type { Globe } from './Globe';
 import { lonLatToVec3 } from './geo';
 import { gameData } from '@voltaje/data';
 import { glyphOf, isGrave, kindOf } from '../ui/power/worldLabels';
-
-/** Halo suave (resaltado de la región afectada). */
-const haloTexture = (color: string) => iconTexture(`halo:${color}`, (g) => {
-  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, color + 'cc'); gr.addColorStop(0.55, color + '66'); gr.addColorStop(1, color + '00');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-});
+import { countrySegments, disposeFatLines, fatLines } from './fatLines';
 
 const texCache = new Map<string, THREE.Texture>();
+/** Íconos a 128 px (nítidos en pantallas Retina), con sombra suave. */
 function iconTexture(key: string, draw: (g: CanvasRenderingContext2D) => void): THREE.Texture {
   let t = texCache.get(key);
   if (t) return t;
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  draw(c.getContext('2d')!);
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.scale(2, 2);
+  g.shadowColor = 'rgba(0,0,0,.55)';
+  g.shadowBlur = 5;
+  g.shadowOffsetY = 1.5;
+  draw(g);
   t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
   texCache.set(key, t);
   return t;
 }
@@ -36,10 +41,11 @@ function iconTexture(key: string, draw: (g: CanvasRenderingContext2D) => void): 
 const oppTexture = (mine: boolean) => iconTexture(`opp:${mine}`, (g) => {
   g.translate(32, 32);
   g.rotate(Math.PI / 4);
-  g.fillStyle = 'rgba(8,18,30,.85)';
-  g.fillRect(-17, -17, 34, 34);
+  g.fillStyle = 'rgba(8,18,30,.92)';
+  g.beginPath(); g.roundRect(-18, -18, 36, 36, 5); g.fill();
+  g.shadowColor = 'transparent';
   g.fillStyle = mine ? '#ffcb3d' : '#60a5fa';
-  g.fillRect(-13, -13, 26, 26);
+  g.beginPath(); g.roundRect(-14, -14, 28, 28, 3); g.fill();
   g.rotate(-Math.PI / 4);
   g.fillStyle = '#08121e';
   g.font = 'bold 22px sans-serif';
@@ -47,21 +53,78 @@ const oppTexture = (mine: boolean) => iconTexture(`opp:${mine}`, (g) => {
   g.fillText(mine ? '✓' : '$', 0, 1);
 });
 
-const eventTexture = (e: Pick<WorldEventView, 'id' | 'kind'>) => iconTexture(`ev:${e.id}:${e.kind}`, (g) => {
+const eventTexture = (e: Pick<WorldEventView, 'id' | 'kind'>, grave: boolean) => iconTexture(`ev:${e.id}:${e.kind}:${grave}`, (g) => {
   const col = kindOf(e.kind).color;
-  g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fillStyle = col; g.fill();
-  g.lineWidth = 4; g.strokeStyle = '#08121e'; g.stroke();
-  g.fillStyle = '#08121e'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.fillStyle = '#08121e'; g.fill();
+  g.shadowColor = 'transparent';
+  g.beginPath(); g.arc(32, 32, 23, 0, Math.PI * 2); g.fillStyle = col; g.fill();
+  if (grave) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(32, 32, 27.5, 0, Math.PI * 2); g.stroke(); }
+  g.fillStyle = '#08121e'; g.font = 'bold 28px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(glyphOf(e), 32, 34);
 });
+
+/** Casquete esférico de radio angular `ang` (rad) alrededor de `center` (unitario), a radio `r`. Atributo aR = 0 centro … 1 borde. */
+function capGeometry(center: THREE.Vector3, ang: number, r: number, segs = 64, rings = 8): THREE.BufferGeometry {
+  const up = Math.abs(center.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+  const e1 = new THREE.Vector3().crossVectors(up, center).normalize();
+  const e2 = new THREE.Vector3().crossVectors(center, e1).normalize();
+  const pos: number[] = [], rr: number[] = [], idx: number[] = [];
+  pos.push(center.x * r, center.y * r, center.z * r); rr.push(0);
+  for (let i = 1; i <= rings; i++) {
+    const a = (ang * i) / rings;
+    for (let j = 0; j < segs; j++) {
+      const t = (j / segs) * Math.PI * 2;
+      const d = e1.clone().multiplyScalar(Math.cos(t)).addScaledVector(e2, Math.sin(t));
+      const p = center.clone().multiplyScalar(Math.cos(a)).addScaledVector(d, Math.sin(a)).multiplyScalar(r);
+      pos.push(p.x, p.y, p.z); rr.push(i / rings);
+    }
+  }
+  for (let j = 0; j < segs; j++) idx.push(0, 1 + j, 1 + ((j + 1) % segs));
+  for (let i = 1; i < rings; i++) {
+    const a0 = 1 + (i - 1) * segs, a1 = 1 + i * segs;
+    for (let j = 0; j < segs; j++) {
+      const j1 = (j + 1) % segs;
+      idx.push(a0 + j, a1 + j, a1 + j1, a0 + j, a1 + j1, a0 + j1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aR', new THREE.Float32BufferAttribute(rr, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+/** `soft`: brillo difuso sin borde (eventos de todo un país, cuyo límite ya marca el contorno). */
+function zoneMaterial(color: string, grave: boolean, soft = false): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uGrave: { value: grave ? 1 : 0 }, uSoft: { value: soft ? 1 : 0 } },
+    vertexShader: /* glsl */ `attribute float aR; varying float vR; void main(){ vR = aR; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uTime; uniform float uGrave; uniform float uSoft; varying float vR;
+      void main(){
+        float fw = fwidth(vR) * 1.5;
+        float fill = mix(0.1, 0.26, smoothstep(0.2, 1.0, vR));
+        float edge = smoothstep(1.0 - fw * 2.5, 1.0 - fw, vR) * (1.0 - smoothstep(1.0 - fw * 0.5, 1.0, vR));
+        // onda que se expande desde el centro (más marcada si es grave)
+        float w = fract(uTime * (0.35 + 0.25 * uGrave));
+        float wave = (1.0 - smoothstep(0.0, fw * 3.0 + 0.04, abs(vR - w))) * (1.0 - w) * (0.35 + 0.4 * uGrave);
+        float a = mix(max(fill, edge * 0.95) + wave, 0.32 * (1.0 - smoothstep(0.0, 1.0, vR)), uSoft);
+        gl_FragColor = vec4(mix(uColor, vec3(1.0), edge * 0.25), clamp(a, 0.0, 1.0));
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+}
 
 interface Pickable { kind: 'opp' | 'event'; id: string; pos: THREE.Vector3 }
 
 export class WorldMarks {
   private group = new THREE.Group();
-  private outlines = new THREE.Group();
+  private outlines: { line: LineSegments2; grave: boolean }[] = [];
+  private zones: { mesh: THREE.Mesh; grave: boolean }[] = [];
   private sprites: { sprite: THREE.Sprite; grave: boolean }[] = [];
-  private halos: { sprite: THREE.Sprite; size: number; grave: boolean }[] = [];
   private pickables: Pickable[] = [];
   private eventKey = '';
   private oppKey = '';
@@ -70,25 +133,18 @@ export class WorldMarks {
   onPickEvent: (uid: string) => void = () => {};
 
   constructor(private globe: Globe, private world: World) {
-    globe.scene.add(this.group, this.outlines);
+    globe.scene.add(this.group);
     globe.frameHooks.add(this.frame);
   }
 
   private frame = (dt: number, cam: THREE.PerspectiveCamera) => {
     this.t += dt;
-    // pulso de los contornos y tamaño de los íconos según la distancia
+    // pulso de los contornos y tamaño constante en pantalla de los íconos
     const pulse = 0.55 + 0.45 * Math.sin(this.t * 3);
-    for (const o of this.outlines.children) ((o as THREE.LineSegments).material as THREE.LineBasicMaterial).opacity = (o.userData.grave ? 0.5 : 0.3) + (o.userData.grave ? 0.5 : 0.3) * pulse;
-    const d = cam.position.length();
-    const s = THREE.MathUtils.clamp(0.034 * (d / 2.2), 0.016, 0.07);
-    for (const h of this.halos) {
-      // sin prueba de profundidad (el sprite plano cortaría la esfera): se oculta si queda del otro lado del globo
-      h.sprite.visible = h.sprite.position.dot(cam.position) > 1.05;
-      h.sprite.scale.setScalar(h.size);
-      h.sprite.material.opacity = (h.grave ? 0.45 : 0.3) + 0.25 * pulse;
-    }
-    for (const x of this.sprites) x.sprite.scale.setScalar(x.grave ? s * 1.25 : s);
-    for (const c of this.group.children) if (c.userData.opp) c.scale.setScalar(s * 0.75);
+    for (const o of this.outlines) o.line.material.opacity = o.grave ? 0.55 + 0.45 * pulse : 0.45 + 0.3 * pulse;
+    for (const z of this.zones) (z.mesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.t;
+    for (const x of this.sprites) x.sprite.scale.setScalar(this.globe.pixelsToWorld(x.grave ? 34 : 28, cam.position.distanceTo(x.sprite.position)));
+    for (const c of this.group.children) if (c.userData.opp) c.scale.setScalar(this.globe.pixelsToWorld(26, cam.position.distanceTo(c.position)));
   };
 
   /** Oportunidades abiertas con ubicación. */
@@ -103,47 +159,57 @@ export class WorldMarks {
       const pos = lonLatToVec3(m.lon, m.lat, 1.006);
       sp.position.copy(pos);
       sp.userData.opp = m.id;
-      sp.renderOrder = 3;
+      sp.renderOrder = 5;
       this.group.add(sp);
       this.pickables.push({ kind: 'opp', id: m.id, pos });
     }
   }
 
-  /** Eventos activos con países (contorno + ícono). */
+  private clearEvents() {
+    for (const o of this.outlines) disposeFatLines(o.line);
+    for (const z of this.zones) { z.mesh.geometry.dispose(); (z.mesh.material as THREE.Material).dispose(); z.mesh.removeFromParent(); }
+    for (const x of this.sprites) { x.sprite.material.dispose(); x.sprite.removeFromParent(); }
+    this.outlines = []; this.zones = []; this.sprites = [];
+    this.pickables = this.pickables.filter((p) => p.kind !== 'event');
+  }
+
+  /** Eventos activos con países (zona + contorno + ícono). */
   setEvents(events: readonly WorldEventView[]) {
     const local = events.filter((e) => e.countries && e.countries.length);
-    const key = local.map((e) => `${e.uid}:${e.countries!.join('/')}:${e.region ? `${e.region.lat},${e.region.lon}` : ''}`).join(',');
+    const key = local.map((e) => `${e.uid}:${e.countries!.join('/')}:${e.region ? `${e.region.lat},${e.region.lon},${e.region.radiusKm}` : ''}`).join(',');
     if (key === this.eventKey) return;
     this.eventKey = key;
-    for (const o of [...this.outlines.children]) { const l = o as THREE.LineSegments; l.geometry.dispose(); (l.material as THREE.Material).dispose(); l.removeFromParent(); }
-    for (const x of [...this.sprites, ...this.halos]) { x.sprite.material.dispose(); x.sprite.removeFromParent(); }
-    this.sprites = [];
-    this.halos = [];
-    this.pickables = this.pickables.filter((p) => p.kind !== 'event');
+    this.clearEvents();
     const perCountry = new Map<string, number>();
     for (const e of local) {
       const grave = isGrave(e);
+      const color = kindOf(e.kind).color;
       for (const code of e.countries!) {
         const shape = this.world.shapes.find((s) => s.code === code);
-        if (shape) this.outlines.add(outline(shape, kindOf(e.kind).color, grave, 1.0022 + 0.0008 * (perCountry.get(code) ?? 0)));
-        // zona afectada del motor (huracán, terremoto, inundación, sequía) en su país; si no, la región del país
-        const z = e.region && e.region.countryCode === code ? e.region : null;
-        const c = z ? { lat: z.lat, lon: z.lon, extentDeg: (2 * z.radiusKm) / 111 } : region(this.world, code, shape);
-        if (!c) continue;
-        // varios eventos en el mismo país: íconos uno al lado del otro
         const n = perCountry.get(code) ?? 0;
         perCountry.set(code, n + 1);
-        if (n === 0) {
-          const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(kindOf(e.kind).color), depthWrite: false, depthTest: false, transparent: true }));
-          halo.position.copy(lonLatToVec3(c.lon, c.lat, 1.004));
-          halo.renderOrder = 1;
-          this.group.add(halo);
-          this.halos.push({ sprite: halo, size: THREE.MathUtils.clamp((c.extentDeg * Math.PI) / 180 * (z ? 1 : 1.3), z ? 0.015 : 0.05, 0.25), grave });
+        if (shape) {
+          const line = fatLines(countrySegments(shape, 1.0018 + 0.0006 * n), { color, width: grave ? 2.6 : 1.8, opacity: 0.8 });
+          this.group.add(line);
+          this.outlines.push({ line, grave });
         }
+        // zona afectada del motor (huracán, terremoto, inundación, sequía) en su país; si no, la región del país
+        const z = e.region && e.region.countryCode === code ? e.region : null;
+        const c = z ? { lat: z.lat, lon: z.lon, extentDeg: (2 * z.radiusKm) / 111.2 } : region(this.world, code, shape);
+        if (!c) continue;
+        if (n === 0 || z) {
+          // zona del motor: casquete con su radio real; evento de país: brillo difuso más chico (el país lo marca el contorno)
+          const ang = THREE.MathUtils.clamp(((c.extentDeg / 2) * Math.PI) / 180 * (z ? 1 : 0.45), 0.002, 0.35);
+          const mesh = new THREE.Mesh(capGeometry(lonLatToVec3(c.lon, c.lat, 1).normalize(), ang, 1.0016), zoneMaterial(color, grave, !z));
+          mesh.renderOrder = 2;
+          this.group.add(mesh);
+          this.zones.push({ mesh, grave });
+        }
+        // varios eventos en el mismo país: íconos uno al lado del otro
         const pos = lonLatToVec3(c.lon + n * 2.2, c.lat, 1.014);
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: eventTexture(e), depthWrite: false }));
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: eventTexture(e, grave), depthWrite: false }));
         sp.position.copy(pos);
-        sp.renderOrder = 4;
+        sp.renderOrder = 6;
         this.group.add(sp);
         this.sprites.push({ sprite: sp, grave });
         this.pickables.push({ kind: 'event', id: String(e.uid), pos });
@@ -178,31 +244,10 @@ export class WorldMarks {
 
   dispose() {
     this.globe.frameHooks.delete(this.frame);
-    this.setEvents([]);
+    this.clearEvents();
     this.setOpportunities([]);
     this.group.removeFromParent();
-    this.outlines.removeFromParent();
   }
-}
-
-function outline(s: CountryShape, color: string, grave: boolean, r: number): THREE.LineSegments {
-  const pts: number[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (const poly of s.polys) for (const ring of poly) {
-    for (let i = 0; i < ring.length; i += 2) {
-      const j = (i + 2) % ring.length;
-      if (Math.abs(ring[i] - ring[j]) > 180) continue;
-      lonLatToVec3(ring[i], ring[i + 1], r, a);
-      lonLatToVec3(ring[j], ring[j + 1], r, b);
-      pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
-  l.renderOrder = 2;
-  l.userData.grave = grave;
-  return l;
 }
 
 /** Centro y tamaño de la región afectada: la zona del país si tiene (Texas en EE. UU.) o el polígono más grande. */

@@ -19,66 +19,73 @@ function countryPath(shapes: CountryShape[], w: number, h: number): Path2D {
   return path;
 }
 
-/** Imagen de la grilla (1 píxel por celda) con un color por celda. */
-function gridImage(grid: ResourceGrid, color: (i: number) => number[] | null): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = grid.width; c.height = grid.height;
-  const ctx = c.getContext('2d')!;
-  const img = ctx.createImageData(grid.width, grid.height);
-  for (let i = 0; i < grid.width * grid.height; i++) {
-    const col = color(i);
-    if (!col) continue;
-    img.data[i * 4] = col[0]; img.data[i * 4 + 1] = col[1]; img.data[i * 4 + 2] = col[2]; img.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  return c;
-}
-
-/** Desenfoque de caja 3×3 aplicado `passes` veces (suaviza los escalones de la grilla). */
-function boxBlur(canvas: HTMLCanvasElement, passes: number) {
-  const ctx = canvas.getContext('2d')!;
-  const { width: w, height: h } = canvas;
-  const img = ctx.getImageData(0, 0, w, h);
-  let src = img.data;
+/** Rellena las celdas sin valor con el promedio de sus vecinas (`passes` veces) y suaviza con una caja 3×3 (`blur` veces). */
+function dilateAndBlur(vals: (number[] | null)[], w: number, h: number, passes: number, blur: number): number[][] {
+  let cur = vals;
   for (let p = 0; p < passes; p++) {
-    const out = new Uint8ClampedArray(src.length);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      for (let ch = 0; ch < 4; ch++) {
-        let s = 0, n = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          const yy = y + dy;
-          if (yy < 0 || yy >= h) continue;
-          for (let dx = -1; dx <= 1; dx++) { s += src[(yy * w + ((x + dx + w) % w)) * 4 + ch]; n++; }
-        }
-        out[(y * w + x) * 4 + ch] = s / n;
+    const next = cur.slice();
+    for (let i = 0; i < w * h; i++) {
+      if (cur[i]) continue;
+      const r = Math.floor(i / w), c = i % w;
+      let acc: number[] | null = null, k = 0;
+      for (const j of [r > 0 ? i - w : -1, r < h - 1 ? i + w : -1, r * w + ((c + 1) % w), r * w + ((c - 1 + w) % w)]) {
+        const v = j >= 0 ? cur[j] : null;
+        if (!v) continue;
+        acc = acc ? acc.map((x, q) => x + v[q]) : v.slice();
+        k++;
       }
+      if (acc) next[i] = acc.map((x) => x / k);
     }
-    src = out;
+    cur = next;
   }
-  img.data.set(src);
-  ctx.putImageData(img, 0, 0);
+  const dim = cur.find((v) => v)?.length ?? 4;
+  let out = cur.map((v) => v ?? new Array<number>(dim).fill(0));
+  for (let p = 0; p < blur; p++) {
+    const next: number[][] = new Array(w * h);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const acc = new Array<number>(dim).fill(0);
+      let k = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        const rr = r + dr;
+        if (rr < 0 || rr >= h) continue;
+        for (let dc = -1; dc <= 1; dc++) { const v = out[rr * w + ((c + dc + w) % w)]; for (let q = 0; q < dim; q++) acc[q] += v[q]; k++; }
+      }
+      next[r * w + c] = acc.map((x) => x / k);
+    }
+    out = next;
+  }
+  return out;
 }
 
-/** Mapa base: océano con profundidad aproximada y tierra coloreada por bioma (lluvia, temperatura, relieve). */
-export function buildBaseTexture(grid: ResourceGrid, shapes: CountryShape[], width = 4096): THREE.CanvasTexture {
+/** DataTexture RGBA de la grilla (fila 0 de la grilla = norte; la textura empieza en el sur). */
+function gridTexture(w: number, h: number, px: number[][], srgb: boolean): THREE.DataTexture {
+  const data = new Uint8Array(w * h * 4);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const v = px[r * w + c], o = ((h - 1 - r) * w + c) * 4;
+    for (let q = 0; q < 4; q++) data[o + q] = Math.max(0, Math.min(255, Math.round(v[q] ?? 255)));
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const isLand = (grid: ResourceGrid, i: number) => grid.countryIdAt(i) !== 0 || grid.valueAt('dist_costa_km', i) <= 0;
+
+/**
+ * Color de la tierra por bioma (lluvia, temperatura, relieve) a la resolución de la grilla, extendido hacia el mar
+ * para que el recorte por la costa (campo de distancia) nunca muestre un hueco.
+ */
+export function buildLandColorTexture(grid: ResourceGrid): THREE.DataTexture {
   const g = theme.globe;
-  const W = width, H = width / 2;
-  const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-
-  const deep = hex(g.oceanDeep), shallow = hex(g.oceanShallow);
-  const ocean = gridImage(grid, (i) => {
-    const d = grid.valueAt('dist_costa_km', i);
-    return mix(shallow, deep, Math.min(1, Math.sqrt(d / 600)));
-  });
-  boxBlur(ocean, 2);
-  ctx.drawImage(ocean, 0, 0, W, H);
-
-  const C = { ice: hex(g.ice), desert: hex(g.desert), steppe: hex(g.steppe), grass: hex(g.grass), forest: hex(g.forest), rain: hex(g.rainforest), mtn: hex(g.mountain) };
-  const biome = gridImage(grid, (i) => {
+  const C = { ice: hex(g.ice), desert: hex(g.desert), steppe: hex(g.steppe), grass: hex(g.grass), forest: hex(g.forest), rain: hex(g.rainforest), mtn: hex(g.mountain), snow: hex(g.snow) };
+  const w = grid.width, h = grid.height;
+  const vals: (number[] | null)[] = new Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    if (!isLand(grid, i)) { vals[i] = null; continue; }
     const t = grid.valueAt('temperatura', i), p = grid.valueAt('lluvia', i), rel = grid.valueAt('relieve', i);
     let col: number[];
     if (t < -8) col = C.ice;
@@ -88,39 +95,138 @@ export function buildBaseTexture(grid: ResourceGrid, shapes: CountryShape[], wid
     else if (p < 1600) col = mix(C.grass, C.forest, (p - 800) / 800);
     else col = mix(C.forest, C.rain, Math.min(1, (p - 1600) / 900));
     if (t < 0 && t >= -8) col = mix(col, C.ice, (-t) / 10);
-    return mix(col, C.mtn, Math.min(0.55, rel * 0.6));
-  });
-  // Extiende el color de tierra hacia el mar para que el recorte por la costa real no deje huecos
-  const bctx = biome.getContext('2d')!;
-  bctx.globalCompositeOperation = 'destination-over';
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) bctx.drawImage(biome, dx, dy);
-
-  ctx.save();
-  ctx.clip(countryPath(shapes, W, H), 'nonzero');
-  ctx.drawImage(biome, 0, 0, W, H);
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearFilter;
-  return tex;
+    col = mix(col, C.mtn, Math.min(0.55, rel * 0.6));
+    // cumbres nevadas: relieve alto y frío
+    if (rel > 0.5 && t < 10) col = mix(col, C.snow, Math.min(0.75, (rel - 0.5) * 2.5 * (1 - Math.max(0, t) / 10)));
+    vals[i] = [...col, 255];
+  }
+  return gridTexture(w, h, dilateAndBlur(vals, w, h, 6, 1), true);
 }
 
-/** Máscara tierra (blanco) / mar (negro) a alta resolución, para recortar capas en la costa real. */
-export function buildLandMask(shapes: CountryShape[], width = 4096): THREE.CanvasTexture {
+/**
+ * Datos del terreno a la resolución de la grilla: R = relieve (0–1, 0 en el mar), G = profundidad aproximada del
+ * mar (0 costa – 1 abierto), B = densidad de luces nocturnas (heurística de habitabilidad agrupada), A = 255.
+ */
+export function buildTerrainDataTexture(grid: ResourceGrid): THREE.DataTexture {
+  const w = grid.width, h = grid.height;
+  const vals: number[][] = new Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const land = isLand(grid, i);
+    const rel = land ? grid.valueAt('relieve', i) : 0;
+    const depth = land ? 0 : Math.min(1, Math.sqrt(grid.valueAt('dist_costa_km', i) / 700));
+    let lights = 0;
+    if (land && grid.countryIdAt(i) !== 0) {
+      const t = grid.valueAt('temperatura', i), p = grid.valueAt('lluvia', i);
+      // habitable: templado, ni desierto extremo ni selva cerrada, relieve bajo
+      const temp = Math.max(0, 1 - Math.abs(t - 18) / 15);
+      const rain = p < 150 ? 0.2 : p > 3000 ? 0.4 : 1;
+      lights = temp * rain * (1 - Math.min(1, rel * 1.3));
+      // agrupado en «ciudades»: ruido de valor determinista por celda
+      const r = Math.floor(i / w), c = i % w;
+      const hsh = Math.sin(r * 127.1 + c * 311.7) * 43758.5453;
+      const n = hsh - Math.floor(hsh);
+      lights *= n > 0.8 ? 1 : n > 0.55 ? 0.3 : 0.04;
+    }
+    vals[i] = [rel * 255, depth * 255, lights * 255, 255];
+  }
+  return gridTexture(w, h, dilateAndBlur(vals, w, h, 0, 1), false);
+}
+
+/**
+ * Campo de distancia con signo de la costa (8 bits: 0,5 = costa, > 0,5 tierra), rasterizado desde los polígonos.
+ * Con un umbral en el shader la costa queda nítida a cualquier zoom (sin el píxel de una máscara) y permite dibujar
+ * la franja de playa y espuma. `R` = píxeles de distancia codificados a cada lado.
+ */
+export function buildCoastSdf(shapes: CountryShape[], width = 4096, R = 8): THREE.DataTexture {
   const W = width, H = width / 2;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#fff';
   ctx.fill(countryPath(shapes, W, H), 'nonzero');
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearFilter;
+  const img = ctx.getImageData(0, 0, W, H).data;
+  canvas.width = canvas.height = 1; // libera la memoria del lienzo
+  const n = W * H;
+  // distancia al borde dentro (inD) y fuera (outD) en unidades de 1/6 px; chaflán 6/8 en dos pasadas
+  const BIG = 0x7fff, lim = (R + 2) * 6;
+  const inD = new Int16Array(n), outD = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const f = img[i * 4] / 255;
+    if (f >= 1) { inD[i] = BIG; outD[i] = 0; }
+    else if (f <= 0) { inD[i] = 0; outD[i] = BIG; }
+    else if (f >= 0.5) { inD[i] = Math.round((f - 0.5) * 6); outD[i] = 0; }
+    else { inD[i] = 0; outD[i] = Math.round((0.5 - f) * 6); }
+  }
+  const pass = (d: Int16Array) => {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      let v = d[i];
+      if (v === 0) continue;
+      v = Math.min(v, d[x > 0 ? i - 1 : i + W - 1] + 6);
+      if (y > 0) {
+        const u = i - W;
+        v = Math.min(v, d[u] + 6, d[x > 0 ? u - 1 : u + W - 1] + 8, d[x < W - 1 ? u + 1 : u - W + 1] + 8);
+      }
+      d[i] = Math.min(v, lim);
+    }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+      const i = y * W + x;
+      let v = d[i];
+      if (v === 0) continue;
+      v = Math.min(v, d[x < W - 1 ? i + 1 : i - W + 1] + 6);
+      if (y < H - 1) {
+        const u = i + W;
+        v = Math.min(v, d[u] + 6, d[x < W - 1 ? u + 1 : u - W + 1] + 8, d[x > 0 ? u - 1 : u + W - 1] + 8);
+      }
+      d[i] = v;
+    }
+  };
+  pass(inD); pass(outD);
+  const data = new Uint8Array(n);
+  for (let y = 0; y < H; y++) {
+    const row = (H - 1 - y) * W; // textura: fila 0 = sur
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const sd = (inD[i] - outD[i]) / 6;
+      data[row + x] = Math.max(0, Math.min(255, Math.round(127.5 + (sd / R) * 127.5)));
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
   return tex;
+}
+
+/** Recorte de un país en su recuadro lon/lat (para resaltarlo al pasar el mouse). `box` = lon0, lat0, lon1, lat1. */
+export function buildCountryTexture(shape: CountryShape, maxPx = 512): { tex: THREE.CanvasTexture; box: [number, number, number, number] } {
+  let lon0 = 180, lon1 = -180, lat0 = 90, lat1 = -90;
+  for (const poly of shape.polys) for (const ring of poly) for (let i = 0; i < ring.length; i += 2) {
+    lon0 = Math.min(lon0, ring[i]); lon1 = Math.max(lon1, ring[i]); lat0 = Math.min(lat0, ring[i + 1]); lat1 = Math.max(lat1, ring[i + 1]);
+  }
+  lon0 -= 0.5; lon1 += 0.5; lat0 -= 0.5; lat1 += 0.5;
+  const aspect = (lon1 - lon0) / Math.max(0.01, lat1 - lat0);
+  const w = Math.max(16, Math.round(aspect >= 1 ? maxPx : maxPx * aspect)), h = Math.max(16, Math.round(aspect >= 1 ? maxPx / aspect : maxPx));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  const path = new Path2D();
+  for (const poly of shape.polys) for (const ring of poly) {
+    for (let i = 0; i < ring.length; i += 2) {
+      const x = ((ring[i] - lon0) / (lon1 - lon0)) * w, y = ((lat1 - ring[i + 1]) / (lat1 - lat0)) * h;
+      if (i === 0) path.moveTo(x, y); else path.lineTo(x, y);
+    }
+    path.closePath();
+  }
+  g.fill(path, 'nonzero');
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return { tex, box: [lon0, lat0, lon1, lat1] };
 }
 
 /** Textura de una capa de recurso con su rampa de color. Las celdas no aplicables se rellenan con vecinas. */

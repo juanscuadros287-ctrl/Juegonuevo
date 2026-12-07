@@ -32,7 +32,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.addInitScript(() => { try { localStorage.setItem('voltaje.ajustes', JSON.stringify({ tutorial: false, sound: false })); } catch { /* */ } });
-  await page.goto(`http://localhost:${PORT}/?tex=4096&aa=0&fx=${process.env.FX ?? '1'}`);
+  await page.goto(`http://localhost:${PORT}/?tex=4096&aa=0&fx=${process.env.FX ?? '2'}`);
   await page.getByText('Nueva partida').waitFor({ timeout: 60000 });
   await page.waitForTimeout(2500);
   const shot = async (name) => {

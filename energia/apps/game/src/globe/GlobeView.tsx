@@ -51,7 +51,8 @@ export function GlobeView({ world }: { world: World }) {
       eventScreenPos: () => marks.eventScreenPos(),
       officeScreenPos: () => offices.screenPos(),
       geoScreenPos: (lat: number, lon: number) => g.toScreen(lonLatToVec3(lon, lat, 1)),
-      renderStats: () => ({ ...g.stats }),
+      renderStats: () => ({ ...g.stats, tier: g.quality.tier }),
+      setTimeOfDay: (t: number | null) => { if (t === null) g.setDayNight(g.quality.dayNight); else g.setTimeOfDay(t); },
     });
     const highlight = new CountryHighlight(g.scene, world.shapes);
     const home = world.grid.countriesByCode.get(gameData.game.pais_inicial);
@@ -81,6 +82,8 @@ export function GlobeView({ world }: { world: World }) {
     const sync = () => {
       const s = ui.get();
       g.autoRotate = s.screen === 'menu';
+      g.hoverEnabled = s.screen === 'game' && !s.window && !s.dialog;
+      if (s.game) g.dayOfYear = s.game.tick % 365;
       // ventanas grandes o diálogos tapan el globo: se redibuja a ~4 cuadros por segundo
       g.throttleMs = s.screen === 'game' && (s.window || (s.developAt && !s.pickingRoute) || s.bidFor || s.dialog) ? 250 : 0;
       if (s.layerId !== prev.layerId || s.layerOpacity !== prev.layerOpacity || s === prev) {
