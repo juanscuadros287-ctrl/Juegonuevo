@@ -32,6 +32,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.addInitScript(() => { try { localStorage.setItem('voltaje.ajustes', JSON.stringify({ tutorial: false, sound: false })); } catch { /* */ } });
+  if (!process.env.SOLO_MODELOS) {
   await page.goto(`http://localhost:${PORT}/?tex=4096&aa=0&fx=${process.env.FX ?? '2'}`);
   await page.getByText('Nueva partida').waitFor({ timeout: 60000 });
   await page.waitForTimeout(2500);
@@ -111,8 +112,9 @@ try {
   await shot('11-terminador');
   await page.evaluate(() => window.__voltaje.setTimeOfDay?.(null));
 
+  }
   // vista previa de modelos
-  if (want('12') || want('13')) {
+  if (want('12') || want('13') || want('14')) {
     await page.goto(`http://localhost:${PORT}/models.html`);
     await page.waitForFunction(() => window.__preview && window.__preview.frames() > 2, null, { timeout: 30000 });
     await page.evaluate(() => window.__preview.set({ ui: false, mode: 'globo', stage: 'operacion', detail: 2 }));
@@ -121,6 +123,9 @@ try {
     await page.evaluate(() => window.__preview.set({ ui: false, mode: 'cuadricula', stage: 'operacion', detail: 2, capMul: 1 }));
     await page.waitForTimeout(1200);
     await page.screenshot({ path: join(OUT, `13-modelos-cuadricula-${SUF}.png`) });
+    await page.evaluate(() => window.__preview.set({ ui: false, mode: 'etapas', kind: 'nuclear', progress: 0.5, detail: 2 }));
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: join(OUT, `14-modelos-etapas-${SUF}.png`) });
   }
 } finally {
   await browser.close();

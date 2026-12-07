@@ -98,7 +98,11 @@ export const theme = {
     /** Abandonado: cuánto se desatura (0..1), oscurece y hacia qué tono se lleva. */
     abandonedDesaturate: 0.8, abandonedDarken: 0.78, abandonedTint: '#8a7a62',
     /** Material: rugosidad general y luces sugeridas (createModelLights). */
-    roughness: 0.85, lightSky: '#ffffff', lightGround: '#7a6e5a', hemiIntensity: 1.5, sunIntensity: 2.2,
+    roughness: 0.85, lightSky: '#e8f2ff', lightGround: '#6d5f4a', hemiIntensity: 1.15, sunIntensity: 2.7,
+    /** Oclusión ambiental falsa al pie de cada pieza (0 = nada) y variación de color entre piezas repetidas. */
+    fakeAO: 0.6, colorJitter: 0.05,
+    /** Sombra de contacto bajo cada sitio en el globo (opacidad) y luces de noche (multiplica las luces de la planta). */
+    contactShadow: 0.5,
   },
 };
 export type Theme = typeof theme;

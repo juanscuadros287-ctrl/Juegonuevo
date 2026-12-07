@@ -5,6 +5,23 @@
 import * as THREE from 'three';
 import type { ProjectStage } from '@voltaje/sim';
 import { createPlant, placeOnGlobe, PLANT_KINDS, type PlantKind, type PlantObject, type PlantStage } from '../models';
+import { theme } from '../theme/theme';
+
+/** Sombra de contacto: disco con degradado radial (textura compartida). */
+let shadowTex: THREE.Texture | null = null;
+function contactShadowTexture(): THREE.Texture {
+  if (shadowTex) return shadowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  shadowTex = new THREE.CanvasTexture(c);
+  return shadowTex;
+}
+const shadowGeo = new THREE.CircleGeometry(1, 32);
+const flashGeo = new THREE.RingGeometry(0.7, 0.78, 48);
 
 export interface SiteView {
   /** techId del motor (solar_fv, eolica_tierra…). */
@@ -75,7 +92,14 @@ export function createSiteVisual(view: SiteView): SiteVisual {
   const ring = new THREE.Mesh(new THREE.RingGeometry(RING_IN, RING_OUT, 48), ringMat);
   for (const m of [ringBg, ring]) { m.rotation.x = -Math.PI / 2; m.position.y = 0.03; m.renderOrder = 2; }
   ring.position.y = 0.032;
-  root.add(plant, ringBg, ring);
+  // sombra de contacto (asienta la maqueta sobre el mapa) y destello al cambiar de etapa
+  const shadowMat = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), color: 0x02060c, transparent: true, opacity: theme.models.contactShadow, depthWrite: false });
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.004; shadow.renderOrder = 1; shadow.scale.setScalar(0.95);
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+  const flash = new THREE.Mesh(flashGeo, flashMat);
+  flash.rotation.x = -Math.PI / 2; flash.position.y = 0.034; flash.renderOrder = 3; flash.visible = false;
+  root.add(shadow, plant, ringBg, ring, flash);
   // competidores: un segundo anillo exterior completo con su color, para distinguirlos de las plantas propias
   let outer: THREE.Mesh | null = null;
   if (view.rivalColor) {
@@ -85,10 +109,15 @@ export function createSiteVisual(view: SiteView): SiteVisual {
   }
   let ringKey = '';
   let detail = -1;
+  let stageKey = visualStage(view.stage, view.failing);
+  // transición al cambiar de etapa: la maqueta «crece» con un leve rebote y un anillo blanco se expande
+  let popT = 10;
 
   const visual: SiteVisual = {
     object: root,
     update(v) {
+      const st = visualStage(v.stage, v.failing);
+      if (st !== stageKey) { stageKey = st; popT = 0; flashMat.color.set(v.rivalColor ?? STAGE_COLORS[v.stage]); }
       plant.update(toPlantState(v));
       const frac = ringFraction(v);
       const key = `${v.stage}|${Math.round(frac * 100)}`;
@@ -99,10 +128,23 @@ export function createSiteVisual(view: SiteView): SiteVisual {
       // el anillo empieza al norte (−Z) y avanza en sentido horario visto desde arriba
       ring.geometry = new THREE.RingGeometry(RING_IN, RING_OUT, 48, 1, Math.PI / 2, -Math.PI * 2 * frac);
     },
-    animate(dt) { plant.animate(dt); },
+    animate(dt) {
+      plant.animate(dt);
+      if (popT < 1.2) {
+        popT += dt;
+        const t = Math.min(1, popT / 0.7);
+        // easeOutBack
+        const k = 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
+        plant.scale.setScalar(0.55 + 0.45 * k);
+        const f = Math.min(1, popT / 1.2);
+        flash.visible = f < 1;
+        flash.scale.setScalar(1 + f * 0.9);
+        flashMat.opacity = 0.9 * (1 - f);
+      }
+    },
     setCameraDistance(d) {
       const lvl = d > 0.35 ? 0 : d > 0.16 ? 1 : 2;
-      if (lvl !== detail) { detail = lvl; plant.setDetail(lvl); }
+      if (lvl !== detail) { detail = lvl; plant.setDetail(lvl); shadow.scale.setScalar(lvl === 0 ? 0.42 : 0.95); shadowMat.opacity = theme.models.contactShadow * (lvl === 0 ? 0.6 : 1); }
       // de lejos el pin crece un poco para seguir siendo visible
       const k = lvl === 0 ? Math.min(2.4, Math.max(1, d / 0.35)) : 1;
       root.scale.setScalar(SCALE * k);
@@ -110,6 +152,7 @@ export function createSiteVisual(view: SiteView): SiteVisual {
     place(lat, lon) { placeOnGlobe(root, lat, lon, SCALE); },
     dispose() {
       plant.dispose();
+      shadowMat.dispose(); flashMat.dispose();
       ring.geometry.dispose(); ringMat.dispose();
       ringBg.geometry.dispose(); bgMat.dispose();
       if (outer) { outer.geometry.dispose(); (outer.material as THREE.Material).dispose(); }

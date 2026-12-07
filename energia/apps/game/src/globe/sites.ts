@@ -11,6 +11,7 @@ import { createSiteVisual, STAGE_COLORS, type SiteVisual } from './siteVisual';
 import { RouteLayer, type RouteView } from './routes';
 import { lonLatToVec3 } from './geo';
 import { rivalColor } from '../ui/business/labels';
+import { theme } from '../theme/theme';
 
 interface Entry { visual: SiteVisual; pos: THREE.Vector3 }
 
@@ -26,6 +27,7 @@ export class SiteLayer {
   // el globo usa un shader sin luces: los modelos necesitan las suyas
   private lights = createModelLights();
   private sun: THREE.DirectionalLight | undefined;
+  private hemi: THREE.HemisphereLight | undefined;
   private entries = new Map<string, Entry>();
   onPick: (projectId: string) => void = () => {};
   /** Clic en una planta de un competidor. */
@@ -41,6 +43,7 @@ export class SiteLayer {
     globe.scene.add(this.group, this.lights);
     this.routes = new RouteLayer(globe.scene);
     this.sun = this.lights.children.find((c): c is THREE.DirectionalLight => c instanceof THREE.DirectionalLight);
+    this.hemi = this.lights.children.find((c): c is THREE.HemisphereLight => c instanceof THREE.HemisphereLight);
     globe.frameHooks.add(this.frame);
     globe.onPickScreen = (x, y) => {
       const id = this.pickAt(x, y);
@@ -52,8 +55,17 @@ export class SiteLayer {
   }
 
   private frame = (dt: number, cam: THREE.PerspectiveCamera) => {
-    // la luz direccional sigue a la cámara, como el sol del shader del globo
-    this.sun?.position.copy(cam.position).normalize().add(new THREE.Vector3(0.35, 0.45, 0)).multiplyScalar(5);
+    // la luz direccional es el mismo sol del shader del globo (sigue a la cámara o, con día/noche, la hora);
+    // de noche las plantas quedan en penumbra y resaltan sus luces
+    if (this.sun) {
+      this.sun.position.copy(this.globe.sunDir).multiplyScalar(5);
+      this.sun.intensity = theme.models.sunIntensity * (0.08 + 0.92 * this.globe.dayAtView);
+    }
+    if (this.hemi) {
+      // el «cielo» de la luz hemisférica apunta hacia afuera del globo en el punto que mira la cámara
+      this.hemi.position.copy(cam.position).normalize();
+      this.hemi.intensity = theme.models.hemiIntensity * (0.25 + 0.75 * this.globe.dayAtView);
+    }
     this.routes.frame(cam);
     // rendimiento con muchas plantas: las del otro lado del globo no se dibujan ni se animan (menos draw calls)
     this.camDir.copy(cam.position).normalize();

@@ -145,14 +145,37 @@ export function registerGeometry(key: string, factory: () => THREE.BufferGeometr
 // ---------------------------------------------------------------- materiales compartidos
 export type MatKind = 'solid' | 'solid2' | 'gloss' | 'glow' | 'water' | 'puff';
 const matCache = new Map<string, THREE.Material>();
+
+/**
+ * Oclusión ambiental falsa: cada pieza es una geometría unitaria con la base en y = 0, así que la altura local del
+ * vértice dice cuánto «pie» tiene. Se oscurece la parte baja de cada pieza (contacto con el suelo o con lo que la
+ * sostiene) y se aclara apenas la cima: las plantas dejan de verse planas sin sombras reales (cero coste extra).
+ */
+function addFakeAO(m: THREE.MeshStandardMaterial, strength: number) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uAO = { value: strength };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vAOy;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAOy = position.y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vAOy;\nuniform float uAO;')
+      .replace('#include <aomap_fragment>', [
+        '#include <aomap_fragment>',
+        'float aoK = mix(1.0 - uAO, 1.0, smoothstep(-0.05, 0.42, vAOy)) * (1.0 + 0.06 * smoothstep(0.7, 1.0, vAOy));',
+        'reflectedLight.indirectDiffuse *= aoK;',
+        'reflectedLight.directDiffuse *= mix(1.0, aoK, 0.6);',
+      ].join('\n'));
+  };
+  m.customProgramCacheKey = () => 'fakeAO';
+}
 export function mat(k: MatKind): THREE.Material {
   let m = matCache.get(k);
   if (m) return m;
   const r = PAL.roughness;
   switch (k) {
-    case 'solid': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: r, metalness: 0 }); break;
-    case 'solid2': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: r, metalness: 0, side: THREE.DoubleSide }); break;
-    case 'gloss': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.32, metalness: 0.25 }); break;
+    case 'solid': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: r, metalness: 0 }); addFakeAO(m as THREE.MeshStandardMaterial, PAL.fakeAO); break;
+    case 'solid2': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: r, metalness: 0, side: THREE.DoubleSide }); addFakeAO(m as THREE.MeshStandardMaterial, PAL.fakeAO); break;
+    case 'gloss': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.32, metalness: 0.25 }); addFakeAO(m as THREE.MeshStandardMaterial, PAL.fakeAO * 0.7); break;
     case 'glow': m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(glowBoost), toneMapped: false }); break;
     case 'water': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.88 }); break;
     case 'puff': m = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, transparent: true, opacity: 0.72, depthWrite: false }); break;
@@ -379,9 +402,16 @@ export class Builder {
       const [lod, g, m] = k.split('|');
       const mesh = new THREE.InstancedMesh(geo(g), mat(m as MatKind), arr.length);
       mesh.name = g;
+      // variación de material por instancia (±brillo y leve tinte), determinista: rompe la uniformidad de piezas repetidas
+      const vary = m === 'solid' || m === 'solid2' || m === 'gloss' ? PAL.colorJitter : 0;
       arr.forEach((p, i) => {
         mesh.setMatrixAt(i, p.mat);
-        mesh.setColorAt(i, p.color);
+        if (vary && arr.length > 1) {
+          const h = Math.sin((i + 1) * 12.9898 + g.length * 78.233) * 43758.5453, u = h - Math.floor(h);
+          _c.copy(p.color).multiplyScalar(1 + (u - 0.5) * 2 * vary);
+          _c.offsetHSL((u - 0.5) * vary * 0.15, 0, 0);
+          mesh.setColorAt(i, _c);
+        } else mesh.setColorAt(i, p.color);
         if (p.anim) anims.push({ mesh, i, base: p.mat, color: p.color, a: p.anim });
       });
       if (arr.some((p) => p.anim)) {
