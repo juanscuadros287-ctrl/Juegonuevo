@@ -176,8 +176,10 @@ function award(state: GameState, ctx: SimContext, o: Opportunity, events: SimEve
     if (b.actorId === PLAYER_ID) {
       const rank = ranking.findIndex((r) => r.actorId === PLAYER_ID) + 1;
       const disq = entries.find((x) => x.bidId === b.id)?.disq;
+      const mine = entries.find((x) => x.bidId === b.id);
+      const odds = !disq && mine ? bidExplanation(o, mine, winner && winner !== mine ? winner : valid.find((x) => x !== mine)) : undefined;
       events.push({
-        type: 'bidResult', opportunityId: o.id, won, rank, winnerName: winner?.name ?? '—', winnerPrice: winner?.price ?? 0, severity: won ? 'bueno' : 'malo',
+        type: 'bidResult', opportunityId: o.id, won, rank, winnerName: winner?.name ?? '—', winnerPrice: winner?.price ?? 0, severity: won ? 'bueno' : 'malo', ...(odds ? { odds } : {}),
         text: won ? `¡Ganaste ${o.clientName}! ${o.mw} MW a ${b.price.toFixed(dec)} ${unit}.`
           : disq ? `Oferta descalificada en ${o.clientName}: ${disq}.`
             : `Perdiste ${o.clientName} (puesto ${rank} de ${ranking.filter((r) => !r.disqualified).length}). ${winner ? `Ganó ${winner.name} con ${winner.price.toFixed(dec)} ${unit}.` : 'Quedó desierta.'}`,
@@ -190,6 +192,27 @@ function award(state: GameState, ctx: SimContext, o: Opportunity, events: SimEve
   if (!winner && o.bids.some((b) => b.actorId === PLAYER_ID)) {
     events.push({ type: 'opportunityDeserted', opportunityId: o.id, severity: 'info', text: `${o.clientName}: la convocatoria quedó desierta.` });
   }
+}
+
+/**
+ * M-03: explicación del resultado de una licitación (no es un sorteo: gana el mejor puntaje con un pequeño ruido del
+ * comité). Compara los puntos ponderados propios con los del ganador (o del segundo si ganaste) y dice qué los subiría.
+ */
+function bidExplanation(o: Opportunity, mine: Entry, other: Entry | undefined): import('../project/odds').Odds {
+  const w = o.weights, ws = w.precio + w.tecnica + w.experiencia + w.plazo;
+  const sc = o.bids.find((x) => x.id === mine.bidId)?.score;
+  const part = (label: string, weight: number, v: number | undefined) => ({ label: `${label} (peso ${Math.round(100 * weight / ws)} %)`, value: v ?? 0 });
+  const factors = sc ? [part('Precio', w.precio, sc.price), part('Técnica', w.tecnica, sc.technical), part('Experiencia', w.experiencia, sc.experience), part('Plazo', w.plazo, sc.delivery), { label: 'Puntaje total', value: sc.total }] : [];
+  const improve: string[] = [];
+  if (other && other.total > mine.total) {
+    const gap = other.total - mine.total;
+    improve.push(`Te faltaron ${gap.toFixed(1)} puntos frente a ${other.name}.`);
+    if (other.price < mine.price) improve.push(`Precio: ${other.name} ofertó ${((1 - other.price / mine.price) * 100).toFixed(1)} % más barato (el precio pesa ${Math.round(100 * w.precio / ws)} %).`);
+    if (other.technical > mine.technical) improve.push(`Técnica: ${Math.round(other.technical - mine.technical)} puntos menos (equipo comercial propio, esfuerzo reforzado, proveedores de calidad, I+D).`);
+    if (other.experience > mine.experience) improve.push(`Experiencia: ${Math.round(other.experience - mine.experience)} puntos menos (MW construidos y operados; se gana con proyectos).`);
+  } else if (other) improve.push(`Ganaste por ${(mine.total - other.total).toFixed(1)} puntos sobre ${other.name}.`);
+  return { kind: 'licitacion', id: o.id, p: null, baseP: null, factors, improve,
+    text: `${o.clientName}: ${factors.map((f) => `${f.label} ${Math.round(f.value)}`).join(', ')}.` };
 }
 
 const EXTERNAL_NAMES = ['Consorcio Iberoamericano', 'Pacific Renewables', 'Grupo Energético del Caribe', 'Andes Power Partners', 'Atlas Infra Fund', 'Solaria Latam', 'Vientos del Sur'];

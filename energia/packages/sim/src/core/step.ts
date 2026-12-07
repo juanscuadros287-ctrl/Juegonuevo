@@ -15,6 +15,7 @@ import { ensureWorldEvents, worldMonthly } from '../world/events';
 import { recordMarketShare } from '../business/share';
 import { ensureTeam } from '../team/team';
 import { flushTeamNotices, teamWorldMonthly } from '../team/tick';
+import { eventRelevance } from './relevance';
 
 export type { SimEvent } from './events';
 
@@ -58,7 +59,7 @@ export function step(state: GameState, commands: readonly Command[] = [], ctx?: 
     events.push({ type: 'newMonth', year: now.year, month: now.month });
     if (now.year !== prev.year) events.push({ type: 'newYear', year: now.year });
   }
-  for (const e of events) if (e.tick === undefined) e.tick = state.tick;
+  for (const e of events) { if (e.tick === undefined) e.tick = state.tick; e.relevance ??= eventRelevance(state, ctx, e); }
   return events;
 }
 
@@ -73,7 +74,7 @@ export function applyCommands(state: GameState, commands: readonly Command[], ct
     const r = applyCommand(state, cmd, ctx, events);
     if (!r.ok) events.push({ type: 'commandRejected', command: cmd, error: r.error });
   }
-  for (const e of events) if (e.tick === undefined) e.tick = state.tick;
+  for (const e of events) { if (e.tick === undefined) e.tick = state.tick; e.relevance ??= eventRelevance(state, ctx, e); }
   return events;
 }
 

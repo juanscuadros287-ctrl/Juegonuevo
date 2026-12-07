@@ -10,6 +10,7 @@ import { contractsDaily, contractsMonthly } from './contracts';
 import { bondFeesMonthly } from './bonds';
 import { presenceDaily, presenceMonthly } from './presence';
 import { teamDaily, teamMonthly } from '../team/tick';
+import { equityRoundDaily } from '../finance/equity';
 
 /**
  * Avance de UN actor (jugador o vista de un competidor): proyectos, I+D y contratos.
@@ -23,6 +24,7 @@ export function actorDaily(state: GameState, ctx: SimContext, prev: GameDate, no
   if (ctx.data.clients) contractsDaily(state, ctx, prev.month, events);
   presenceDaily(state, ctx, events);
   teamDaily(state, ctx, events);
+  equityRoundDaily(state, events);
 }
 
 /** Cierre del mes que terminó (`prev`): proyectos, contratos, I+D, garantías, gastos fijos, impuestos y caja. */

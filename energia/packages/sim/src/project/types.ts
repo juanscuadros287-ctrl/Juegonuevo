@@ -250,7 +250,13 @@ export interface Project {
   devCostUsd: number;
   /** Gastos de desarrollo llevados a resultados (opción de terreno). */
   devExpenseUsd: number;
-  sale?: { status: 'en_proceso' | 'vendido' | 'fallido'; startTick: number; endTick: number; priceUsd: number };
+  sale?: {
+    status: 'en_proceso' | 'vendido' | 'fallido'; startTick: number; endTick: number; priceUsd: number;
+    /** M-02: venta parcial (la empresa conserva esta participación del total). */
+    stakeRetained?: number;
+  };
+  /** M-02: ventas parciales cerradas (participación vendida, precio, día). */
+  stakeSales?: { tick: number; stakeSold: number; priceUsd: number }[];
   partnerShare: number;
   timeline: TimelineEntry[];
   /** Fase 5: reglas automáticas de despacho (setDispatchPolicy). */

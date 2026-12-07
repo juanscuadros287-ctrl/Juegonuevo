@@ -47,7 +47,15 @@ export type ProjectCommand =
     force?: boolean;
   }
   | { type: 'setMaintenancePolicy'; projectId: string; policy: 'preventivo' | 'correctivo' }
-  | { type: 'sellProject'; projectId: string }
+  | {
+    type: 'sellProject'; projectId: string;
+    /**
+     * M-02: participación del proyecto (total) que la empresa conserva (0,05–0,49): vende la mayoría a un fondo, sigue
+     * consolidando la planta como socio minoritario con dividendos y cobra gestión de activos. Solo con el cierre
+     * financiero firmado (antes, la vía es el socio de capital al financiar). Sin el campo: venta del 100 %.
+     */
+    stakeRetained?: number;
+  }
   | { type: 'abandonProject'; projectId: string }
   | { type: 'decommissionProject'; projectId: string }
   // Fase 5
@@ -308,9 +316,17 @@ export function applyProjectCommand(state: GameState, ctx: SimContext | undefine
         return e ? fail(e) : OK;
       }
       case 'sellProject': {
+        const r = cmd.stakeRetained;
+        if (r !== undefined) {
+          if (!(r >= 0.05 && r <= 0.49)) return fail('La participación que se conserva debe estar entre 5 % y 49 %.');
+          if (p.financing?.status !== 'cerrado') return fail('Antes del cierre financiero, la forma de vender la mayoría es un socio de capital (hasta 90 %) al financiar.');
+          if (r >= 1 - p.partnerShare - 1e-9) return fail(`Hoy la empresa tiene ${Math.round((1 - p.partnerShare) * 100)} %: solo puede conservar menos que eso.`);
+        }
         const days = drawDays(rng, p.operation ? { min: 60, base: 90, max: 150 } : { min: 45, base: 75, max: 120 });
-        p.sale = { status: 'en_proceso', startTick: state.tick, endTick: state.tick + days, priceUsd: 0 };
-        events.push(note(state, p, 'saleStarted', `Proyecto puesto a la venta (~${days} días para cerrar con un comprador).`, 'info'));
+        p.sale = { status: 'en_proceso', startTick: state.tick, endTick: state.tick + days, priceUsd: 0, ...(r !== undefined ? { stakeRetained: r } : {}) };
+        events.push(note(state, p, 'saleStarted', r !== undefined
+          ? `Venta del ${Math.round((1 - p.partnerShare - r) * 100)} % del proyecto (conservas ${Math.round(r * 100)} %), ~${days} días para cerrar con un fondo.`
+          : `Proyecto puesto a la venta (~${days} días para cerrar con un comprador).`, 'info'));
         return OK;
       }
       case 'abandonProject': {

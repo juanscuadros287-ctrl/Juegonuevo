@@ -26,8 +26,15 @@ import { yearMonthIndex } from '../market/power';
 import { h2KgPerMwh } from '../tech/models';
 import { insuranceMonthly, worldCreditFactor } from '../world/events';
 import { bridgeMonthly, repayBridge } from '../finance/bridge';
+import { financingOdds, mitigationOdds, permitOdds, ppaOdds, saleOdds, saleProbability, studyOdds, wellOdds, type Odds } from './odds';
 import { operatingPermitBlockers } from './requirements';
-import { buildModifiers, omModifiers, permitModifiers, ppaModifiers, repCause, studyModifiers } from '../team/team';
+import { buildModifiers, omModifiers, permitModifiers, ppaModifiers, ppaSuccessProbability, repCause, studyModifiers } from '../team/team';
+
+/** M-03: cola del texto de un resultado malo: probabilidad y qué la mejoraría. */
+function oddsTail(o: Odds | undefined): string {
+  if (!o || o.p === null) return '';
+  return ` Probabilidad ${Math.round(o.p * 100)} % (${o.factors.map((f) => f.mult !== undefined ? `${f.label.split(' (')[0]} ×${f.mult.toFixed(2).replace('.', ',')}` : f.value !== undefined && f.value <= 1 ? `${f.label} ${Math.round(f.value * 100)} %` : f.label).join('; ')}).${o.improve[0] ? ` ${o.improve[0]}` : ''}`;
+}
 
 /** Avance diario de un proyecto (`day` = día que acaba de transcurrir). */
 export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng: Rng, day: GameDate, events: SimEvent[]) {
@@ -59,20 +66,21 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       events.push(note(state, p, 'studyCompleted', `${s.nombre}: recurso ${measured.toFixed(2)} ${unit} (${+delta >= 0 ? '+' : ''}${delta} % frente a la estimación previa, ±${(sig * 100).toFixed(1)} %).`,
         r.outcome === 'peor' ? 'malo' : 'bueno', { studyId: s.id, outcome: r.outcome }));
     } else {
+      const odds = studyOdds(state, ctx, p, s.id);
       const d = drawStudyOutcome(rng, s, ctx.data.findings, studyModifiers(state, ctx, p));
       r.outcome = d.outcome;
       if (d.outcome === 'peor') {
         r.capexFactor = d.capexFactor;
         p.capexFactor *= d.capexFactor ?? 1;
-        events.push(note(state, p, 'studyCompleted', `${s.nombre}: peor de lo esperado. ${s.peor_descripcion ?? ''} (CAPEX +${(((d.capexFactor ?? 1) - 1) * 100).toFixed(1)} %).`, 'malo', { studyId: s.id, outcome: 'peor' }));
+        events.push(note(state, p, 'studyCompleted', `${s.nombre}: peor de lo esperado. ${s.peor_descripcion ?? ''} (CAPEX +${(((d.capexFactor ?? 1) - 1) * 100).toFixed(1)} %).${oddsTail(odds)}`, 'malo', { studyId: s.id, outcome: 'peor', odds }));
       } else if (d.outcome === 'bloqueo') {
         const f = ctx.data.findings[d.findingId!];
         r.findingId = f.id;
         p.findings.push({ id: f.id, studyId: s.id, status: f.mitigable ? 'abierto' : 'fatal', costUsd: 0, attempts: 0 });
-        events.push(note(state, p, 'studyCompleted', `${s.nombre}: hallazgo que bloquea el proyecto.`, 'malo', { studyId: s.id, outcome: 'bloqueo' }));
+        events.push(note(state, p, 'studyCompleted', `${s.nombre}: hallazgo que bloquea el proyecto.${oddsTail(odds)}`, 'malo', { studyId: s.id, outcome: 'bloqueo', odds }));
         events.push(note(state, p, 'findingDiscovered', `${f.nombre}: ${f.descripcion}${f.mitigable ? '' : ' No es mitigable.'}`, 'malo', { findingId: f.id, mitigable: f.mitigable }));
       } else {
-        events.push(note(state, p, 'studyCompleted', `${s.nombre}: sin sorpresas.`, 'bueno', { studyId: s.id, outcome: 'normal' }));
+        events.push(note(state, p, 'studyCompleted', `${s.nombre}: sin sorpresas.`, 'bueno', { studyId: s.id, outcome: 'normal', odds }));
       }
     }
   }
@@ -81,9 +89,10 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
   for (const f of p.findings) {
     if (f.status !== 'en_mitigacion' || t < (f.endTick ?? 0)) continue;
     const d = ctx.data.findings[f.id];
+    const odds = mitigationOdds(state, ctx, p, f.id);
     const ok = rng.chance(d.prob_exito_mitigacion ?? 0.5);
     f.status = ok ? 'mitigado' : 'abierto';
-    events.push(note(state, p, 'findingResolved', ok ? `Hallazgo resuelto: ${d.nombre}.` : `La mitigación de «${d.nombre}» no funcionó: hay que intentarlo otra vez o abandonar.`, ok ? 'bueno' : 'malo', { findingId: f.id, success: ok }));
+    events.push(note(state, p, 'findingResolved', ok ? `Hallazgo resuelto: ${d.nombre}.` : `La mitigación de «${d.nombre}» no funcionó: hay que intentarlo otra vez o abandonar.${oddsTail(odds)}`, ok ? 'bueno' : 'malo', { findingId: f.id, success: ok, odds }));
   }
 
   // Permisos
@@ -91,6 +100,7 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
     if (r.status !== 'en_tramite' || t < r.endTick) continue;
     const d = c.permisos.find((x) => x.id === r.permitId)!;
     const mod = permitModifiers(state, ctx, p, d);
+    const odds = permitOdds(state, ctx, p, d.id);
     const dec = drawPermitDecision(rng, d, r.infoRequests, mod);
     if (dec === 'info_adicional') {
       const delay = Math.max(1, Math.round(drawDays(rng, d.info_adicional.retraso_dias) * mod.time));
@@ -105,7 +115,7 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       r.status = dec;
       const ok = dec === 'aprobado';
       repCause(state, ctx, ok ? 'permiso_aprobado' : 'permiso_rechazado', p.countryCode, `${d.nombre} ${ok ? 'aprobado' : 'rechazado'}`, events);
-      events.push(note(state, p, 'permitDecided', ok ? `Aprobado: ${d.nombre} (${d.autoridad}).` : `Rechazado: ${d.nombre} (${d.autoridad}).${d.reintentable ? ' Se puede volver a solicitar.' : ''}`, ok ? 'bueno' : 'malo', { permitId: d.id, approved: ok }));
+      events.push(note(state, p, 'permitDecided', ok ? `Aprobado: ${d.nombre} (${d.autoridad}).` : `Rechazado: ${d.nombre} (${d.autoridad}).${d.reintentable ? ' Se puede volver a solicitar.' : ''}${oddsTail(odds)}`, ok ? 'bueno' : 'malo', { permitId: d.id, approved: ok, odds }));
     }
   }
 
@@ -113,7 +123,8 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
   if (p.ppa?.status === 'en_proceso' && t >= p.ppa.endTick) {
     const ch = c.ppa.canales.find((x) => x.id === p.ppa!.channelId)!;
     const pm = ppaModifiers(state, ctx, p);
-    if (rng.chance(Math.min(Math.max(ch.prob_exito, 0.95), ch.prob_exito * pm.success))) {
+    const odds = ppaOdds(state, ctx, p, ch.id);
+    if (rng.chance(ppaSuccessProbability(ch.prob_exito, pm.success))) {
       p.ppa.status = 'firmado';
       p.ppa.priceUsdMwh = drawDist(rng, ch.precio_usd_mwh) * pm.price;
       const mod = p.ppa.settlement && p.ppa.settlement !== 'produccion' ? ctx.data.power?.ppa_modalidades[p.ppa.settlement] : undefined;
@@ -123,10 +134,10 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       }
       p.ppa.codDeadlineTick = t + Math.round(ch.plazo_cod_meses * DAYS_PER_MONTH);
       if (contractCurrency(c, ch.moneda) === 'local') { p.ppa.currency = 'local'; p.ppa.fxAtSigning = fxNominal(state, ctx, p.countryCode); }
-      events.push(note(state, p, 'ppaResult', `PPA firmado (${ch.nombre}): ${p.ppa.priceUsdMwh.toFixed(1)} USD/MWh por ${ch.plazo_anos} años. Operación comercial exigida en ${ch.plazo_cod_meses} meses.`, 'bueno', { channelId: ch.id, success: true, priceUsdMwh: p.ppa.priceUsdMwh }));
+      events.push(note(state, p, 'ppaResult', `PPA firmado (${ch.nombre}): ${p.ppa.priceUsdMwh.toFixed(1)} USD/MWh por ${ch.plazo_anos} años. Operación comercial exigida en ${ch.plazo_cod_meses} meses.`, 'bueno', { channelId: ch.id, success: true, priceUsdMwh: p.ppa.priceUsdMwh, odds }));
     } else {
       p.ppa.status = 'fallido';
-      events.push(note(state, p, 'ppaResult', `No se consiguió el PPA (${ch.nombre}). Se puede intentar otra vez o vender al spot.`, 'malo', { channelId: ch.id, success: false }));
+      events.push(note(state, p, 'ppaResult', `No se consiguió el PPA (${ch.nombre}). Se puede intentar otra vez o vender al spot.${oddsTail(odds)}`, 'malo', { channelId: ch.id, success: false, odds }));
     }
   }
 
@@ -135,8 +146,32 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
 
   // Venta
   if (p.sale?.status === 'en_proceso' && t >= p.sale.endTick) {
-    const prob = p.operation ? 0.95 : p.construction ? 0.85 : 0.8;
-    if (rng.chance(prob)) {
+    const prob = saleProbability(p);
+    const odds = saleOdds(state, ctx, p);
+    const win = rng.chance(prob);
+    if (win && p.sale.stakeRetained !== undefined && p.financing?.status === 'cerrado') {
+      // M-02: venta de la mayoría. El fondo compra su parte al valor de venta (100 %) × fracción; la empresa sigue
+      // consolidando la planta con el socio a (1 − conservado) y cobra gestión de activos por esa parte.
+      const keep = Math.min(p.sale.stakeRetained, 1 - p.partnerShare);
+      const sold = 1 - p.partnerShare - keep;
+      const value = saleValueUsd(state, ctx, p) * sold;
+      const fee = value * 0.02;
+      const f = p.financing;
+      const dShare = sold;
+      postCash(state, 'venta_activos', value, `${p.name}: venta del ${Math.round(sold * 100)} %`);
+      postCash(state, 'desarrollo_gasto', -fee, `${p.name}: comisión de venta`);
+      // Resultado contra la parte del capital y del desarrollo reembolsado que pasa al comprador.
+      const basis = dShare * (f.equityUsd + p.devCostUsd);
+      accrue(state, 'resultado_venta', value - basis);
+      f.partnerDevReimbursementUsd = (f.partnerDevReimbursementUsd ?? 0) + dShare * p.devCostUsd;
+      f.partnerShare = 1 - keep;
+      p.partnerShare = 1 - keep;
+      (p.stakeSales ??= []).push({ tick: t, stakeSold: sold, priceUsd: value });
+      p.sale = undefined;
+      events.push(note(state, p, 'stakeSold', `Vendido el ${Math.round(sold * 100)} % del proyecto por ${fmtUsd(value)}: conservas ${Math.round(keep * 100)} % (dividendos y gestión de activos).`, 'bueno', { stakeSold: sold, stakeRetained: keep, priceUsd: value }));
+      return;
+    }
+    if (win && p.sale.stakeRetained === undefined) {
       const value = saleValueUsd(state, ctx, p) * (1 - p.partnerShare);
       const fee = value * 0.02;
       const book = bookValue(p);
@@ -153,7 +188,7 @@ export function projectDaily(state: GameState, ctx: SimContext, p: Project, rng:
       return;
     }
     p.sale.status = 'fallido';
-    events.push(note(state, p, 'saleFailed', 'No apareció un comprador a un precio razonable.', 'malo'));
+    events.push(note(state, p, 'saleFailed', `No apareció un comprador a un precio razonable.${oddsTail(odds)}`, 'malo', { odds }));
   }
 
   if (p.construction && !p.operation) constructionDaily(state, ctx, p, rng, day, events);
@@ -188,10 +223,11 @@ function closeFinancing(state: GameState, ctx: SimContext, p: Project, rng: Rng,
   const c = ctx.data.countries[p.countryCode];
   const l = c.finanzas.prestamistas.find((x) => x.id === f.lenderId)!;
   const blockers = financingBlockers(ctx, p);
+  const odds = financingOdds(state, ctx, p, l.id);
   if (blockers.length || !rng.chance(l.prob_aprobacion)) {
     f.status = 'fallido';
     f.failReason = blockers.length ? blockers.join(' ') : 'El comité de crédito rechazó el proyecto.';
-    events.push(note(state, p, 'financingResult', `${l.nombre}: ${f.failReason}`, 'malo', { success: false }));
+    events.push(note(state, p, 'financingResult', `${l.nombre}: ${f.failReason}${blockers.length ? '' : oddsTail(odds)}`, 'malo', { success: false, odds }));
     return;
   }
   const sized = bankDebtSizing(state, ctx, p, { lenderId: l.id, budgetUsd: f.budgetUsd, rate: f.rate, tenorYears: f.tenorYears, dscr: f.dscrTarget, requestedFraction: f.requestedDebtFraction });
@@ -616,6 +652,7 @@ function geothermalExploration(state: GameState, ctx: SimContext, p: Project, st
   const r = p.studies[studyId];
   const real = p.site.cellValue * p.site.realFactor;
   const pr = geoWellProbabilities(tech, real);
+  const odds = wellOdds(state, ctx, p, studyId);
   const w = drawWells(rng, s.pozos_exploratorios!, pr.dry * studyModifiers(state, ctx, p).dry, pr.low);
   const txt = `${s.nombre}: ${w.productive} productivo(s), ${w.low} de baja entalpía y ${w.dry} seco(s) de ${s.pozos_exploratorios}.`;
   if (w.productive + w.low === 0) {
@@ -624,7 +661,7 @@ function geothermalExploration(state: GameState, ctx: SimContext, p: Project, st
     const f = ctx.data.findings[fid];
     r.findingId = fid;
     if (f) p.findings.push({ id: fid, studyId, status: f.mitigable ? 'abierto' : 'fatal', costUsd: 0, attempts: 0 });
-    events.push(note(state, p, 'studyCompleted', `${txt} Ningún pozo encontró un reservorio comercial.`, 'malo', { studyId, outcome: 'bloqueo' }));
+    events.push(note(state, p, 'studyCompleted', `${txt} Ningún pozo encontró un reservorio comercial.${oddsTail(odds)}`, 'malo', { studyId, outcome: 'bloqueo', odds }));
     if (f) events.push(note(state, p, 'findingDiscovered', `${f.nombre}: ${f.descripcion}`, 'malo', { findingId: fid, mitigable: f.mitigable }));
     return;
   }
@@ -636,7 +673,7 @@ function geothermalExploration(state: GameState, ctx: SimContext, p: Project, st
   if ((s.sigma_recurso ?? 1) < p.estimate.sigma) p.estimate = { value: measured, sigma: s.sigma_recurso!, source: s.id };
   r.outcome = measured < prev * 0.97 || w.dry > 0 ? 'peor' : 'normal';
   const mwWell = geoWellProbabilities(tech, measured).mwPerWell;
-  events.push(note(state, p, 'studyCompleted', `${txt} Reservorio ≈${measured.toFixed(0)} mW/m² (≈${mwWell.toFixed(1)} MW por pozo productor).`, r.outcome === 'peor' ? 'malo' : 'bueno', { studyId, outcome: r.outcome }));
+  events.push(note(state, p, 'studyCompleted', `${txt} Reservorio ≈${measured.toFixed(0)} mW/m² (≈${mwWell.toFixed(1)} MW por pozo productor).`, r.outcome === 'peor' ? 'malo' : 'bueno', { studyId, outcome: r.outcome, odds }));
 }
 
 /**

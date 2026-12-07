@@ -24,6 +24,12 @@ export interface Company {
   cashUsd: number;
   monthlyFixedCostUsd: number;
   ledger: LedgerEntry[]; // últimos 24 meses
+  /** M-02: participación del fundador (el jugador) en la empresa tras las rondas de capital (por defecto 1). */
+  founderShare?: number;
+  /** M-02: capital aportado por nuevos accionistas (acumulado). */
+  capitalRaisedUsd?: number;
+  /** M-02: última ronda de capital (en curso, cerrada o fallida). */
+  equityRound?: import('../finance/equity').EquityRound;
 }
 
 /** Estado de resultados + flujo de caja de un mes (USD). Signo: ingresos +, gastos −. */

@@ -12,7 +12,18 @@ export type Severity = 'info' | 'bueno' | 'malo';
  * `tick`: día de la partida en que ocurrió. Lo pone `step`/`applyCommands` en TODOS los eventos que devuelven
  * (los de comandos llevan el día en que se aplicaron; los del avance, el día nuevo).
  */
-export type SimEvent = SimEventBase & { tick?: number };
+export type SimEvent = SimEventBase & {
+  tick?: number;
+  /**
+   * Relevancia para el jugador (la pone `step`/`applyCommands`, ver `eventRelevance`): 'alta' = notificar (decisión o
+   * riesgo propio), 'media' = registro visible, 'baja' = ruido para el jugador (oportunidades a las que no puede ofertar,
+   * combustibles que no usa, noticias de rivales). La UI puede silenciar las 'baja'.
+   */
+  relevance?: Relevance;
+  /** M-03: probabilidad explicada del sorteo que produjo el evento (permisos, estudios, PPA, financiamiento, venta…). */
+  odds?: import('../project/odds').Odds;
+};
+export type Relevance = 'alta' | 'media' | 'baja';
 
 export type SimEventBase =
   | { type: 'newMonth'; year: number; month: number }
@@ -59,6 +70,8 @@ export type SimEventBase =
   | P<'bridgeLoanRepaid', { amountUsd: number }>
   | P<'operationBlocked', { missing: string[] }>
   | P<'curtailment', { curtailedMwh: number; reason: 'precio' | 'red' }>
+  // M-02: venta de la mayoría conservando una participación
+  | P<'stakeSold', { stakeSold: number; stakeRetained: number; priceUsd: number }>
   | BusinessEvent;
 
 /** Eventos de negocio (Fase 3): texto en español y severidad. */
@@ -115,6 +128,9 @@ export type BusinessEvent =
   | B<'communityInvestment', { countryCode: string; amountUsd: number; points: number }>
   | B<'directInvitation', { opportunityId: string; countryCode: string }>
   | P<'communityConflict', { days: number; costUsd: number }>
-  | P<'constructionAccident', { days: number; costUsd: number }>;
+  | P<'constructionAccident', { days: number; costUsd: number }>
+  // M-02: ampliación de capital de la empresa
+  | B<'equityRoundStarted', { amountUsd: number; preMoneyUsd: number }>
+  | B<'equityRoundResult', { success: boolean; amountUsd: number; founderShare: number; roundProbability: number }>;
 
 export type ProjectEvent = Extract<SimEvent, { projectId: string }>;

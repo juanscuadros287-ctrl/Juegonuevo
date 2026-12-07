@@ -7,6 +7,7 @@ import { applyContractCommand, type ContractCommand } from '../business/contract
 import { applyResearchCommand, type ResearchCommand } from '../business/research';
 import { applyPresenceCommand, type PresenceCommand } from '../business/presence';
 import { applyTeamCommand, type TeamCommand } from '../team/commands';
+import { startEquityRound } from '../finance/equity';
 
 /**
  * Toda acción del jugador (y de la IA) es un comando. La UI nunca modifica el estado directamente.
@@ -15,6 +16,8 @@ import { applyTeamCommand, type TeamCommand } from '../team/commands';
 export type Command =
   | { type: 'renameCompany'; name: string }
   | { type: 'setFocusCountry'; countryCode: string }
+  /** M-02: ampliación de capital de la empresa con nuevos accionistas (diluye al fundador; ver `equityQuote`). */
+  | { type: 'raiseEquity'; amountUsd: number }
   | ProjectCommand
   | BidCommand
   | ContractCommand
@@ -41,6 +44,11 @@ export function applyCommand(state: GameState, cmd: Command, ctx?: SimContext, e
       if (!/^[A-Z0-9]{3}$/.test(cmd.countryCode)) return { ok: false, error: 'Código de país inválido.' };
       state.focus.countryCode = cmd.countryCode;
       return { ok: true };
+    }
+    case 'raiseEquity': {
+      if (!ctx) return { ok: false, error: 'Datos del juego no disponibles.' };
+      const e = startEquityRound(state, ctx, cmd.amountUsd, events);
+      return e ? { ok: false, error: e } : { ok: true };
     }
     case 'submitBid':
     case 'withdrawBid':

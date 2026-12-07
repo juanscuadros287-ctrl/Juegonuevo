@@ -63,7 +63,6 @@ export const CATEGORIES = {
   intereses_capitalizados: { pnl: true, cash: null, label: 'Intereses capitalizados (crédito puente)' },
   // M-02: rutas de capital
   gestion_activos: { pnl: true, cash: 'operating', label: 'Gestión de activos (honorario de socios)' },
-  dividendos_participacion: { pnl: true, cash: 'operating', label: 'Dividendos de participaciones minoritarias' },
   ampliacion_capital: { pnl: false, cash: 'financing', label: 'Ampliación de capital (nuevos accionistas)' },
 } as const;
 export type Category = keyof typeof CATEGORIES;

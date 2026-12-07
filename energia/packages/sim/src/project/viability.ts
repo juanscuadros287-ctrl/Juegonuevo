@@ -11,7 +11,7 @@ import type { PpaChannelDef } from '../data/types';
 import { projectEconomics } from './economics';
 import { geoWellCount, geoWellProbabilities, siteCapexFactor } from '../tech/models';
 import { drawWells } from './outcomes';
-import { buildModifiers, devCostMult, permitModifiers, ppaModifiers, studyModifiers, type PermitMod } from '../team/team';
+import { buildModifiers, devCostMult, permitModifiers, ppaModifiers, studyModifiers, type PermitMod, ppaSuccessProbability } from '../team/team';
 
 function siteFactorOf(ctx: SimContext, p: Project): { siteFactor?: number } {
   const f = siteCapexFactor(ctx.data.technologies[p.techId], p.site.extras, p.estimate.value);
@@ -212,7 +212,7 @@ function runOnce(state: GameState, ctx: SimContext, p: Project, rng: Rng, channe
       let time = p.ppa?.status === 'en_proceso' ? Math.max(0, p.ppa.endTick - t0) : start + drawDays(rng, ch.duracion_dias);
       if (p.ppa?.status !== 'en_proceso') dev += ch.costo_usd.base;
       for (let k = 0; k < 2 && ppaPrice === undefined; k++) {
-        if (rng.chance(Math.min(Math.max(ch.prob_exito, 0.95), ch.prob_exito * ppm.success))) ppaPrice = drawDist(rng, ch.precio_usd_mwh) * ppm.price;
+        if (rng.chance(ppaSuccessProbability(ch.prob_exito, ppm.success))) ppaPrice = drawDist(rng, ch.precio_usd_mwh) * ppm.price;
         else if (k === 0) { dev += ch.costo_usd.base; time += drawDays(rng, ch.duracion_dias); }
       }
       ppaEnd = time;

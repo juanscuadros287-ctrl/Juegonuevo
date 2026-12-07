@@ -2,6 +2,7 @@ export * from './core/rng';
 export * from './core/calendar';
 export * from './core/config';
 export * from './finance/bridge';
+export * from './finance/equity';
 export * from './core/context';
 export * from './core/events';
 export * from './core/state';
@@ -24,6 +25,8 @@ export * from './project/economics';
 export * from './project/valuation';
 export * from './project/viability';
 export * from './project/cashPlan';
+export * from './project/odds';
+export * from './core/relevance';
 export type { ProjectCommand } from './project/commands';
 export * from './selectors';
 // Fase 3
