@@ -144,7 +144,7 @@ export function createSiteVisual(view: SiteView): SiteVisual {
     },
     setCameraDistance(d) {
       const lvl = d > 0.35 ? 0 : d > 0.16 ? 1 : 2;
-      if (lvl !== detail) { detail = lvl; plant.setDetail(lvl); shadow.scale.setScalar(lvl === 0 ? 0.42 : 0.95); shadowMat.opacity = theme.models.contactShadow * (lvl === 0 ? 0.6 : 1); }
+      if (lvl !== detail) { detail = lvl; plant.setDetail(lvl); shadow.visible = lvl > 0; }
       // de lejos el pin crece un poco para seguir siendo visible
       const k = lvl === 0 ? Math.min(2.4, Math.max(1, d / 0.35)) : 1;
       root.scale.setScalar(SCALE * k);

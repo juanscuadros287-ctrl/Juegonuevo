@@ -132,6 +132,21 @@ export class SiteLayer {
     return best;
   }
 
+  /** Prueba de rendimiento: `n` plantas sintéticas alrededor de (lat, lon) (tipos y etapas variados). 0 = quitarlas. */
+  debugFill(n: number, lat = 8.6, lon = -80.3, spreadDeg = 4) {
+    for (const [id, e] of this.entries) if (id.startsWith('dbg:')) { e.visual.dispose(); this.entries.delete(id); }
+    const kinds = ['solar_fv', 'eolica_tierra', 'geotermica', 'hidro_embalse', 'baterias', 'gas', 'biomasa', 'nuclear', 'subestacion', 'csp'];
+    const stages = ['identificado', 'estudios', 'construccion', 'operacion', 'operacion', 'operacion'] as const;
+    for (let i = 0; i < n; i++) {
+      const id = `dbg:${i}`, seed = seedOf(id);
+      const la = lat + ((seed % 1000) / 1000 - 0.5) * spreadDeg, lo = lon + (((seed >>> 10) % 1000) / 1000 - 0.5) * spreadDeg * 1.6;
+      const visual = createSiteVisual({ kind: kinds[i % kinds.length], capacityMw: 50, stage: stages[i % stages.length], progress: 0.6, seed, stageProgress: 0.5 });
+      visual.place(la, lo);
+      this.group.add(visual.object);
+      this.entries.set(id, { visual, pos: lonLatToVec3(lo, la, 1) });
+    }
+  }
+
   /** Ids de las plantas de competidores en el globo (para pruebas). */
   rivalIds() { return [...this.rivalOwner.keys()]; }
 

@@ -26,6 +26,7 @@ planta.dispose();                            // libera sus buffers (las geometr�
 | `createModelLights()` | luz hemisférica + direccional. **El globo usa un shader propio sin luces: al integrar, añadir este grupo a la escena** |
 | `PLANT_KINDS`, `PLANT_STAGES`, `PLANT_DEFS`, `plantInfo(kind)` | registro: etiqueta en español, capacidad típica, familia del pin |
 | `disposeModelCache()`, `registerGeometry(key, factory)` | liberar el caché compartido; añadir geometrías unitarias |
+| `setGlowBoost(k)` | brillo de las luces (material `glow`): el globo usa 2,4 con bloom (HDR) y 1 sin post-proceso |
 
 ### Escala y colocación
 - Unidades locales: la base octogonal mide ≈1,2 de ancho (radio 0,6), Y hacia arriba, terreno en `y = MODEL_GROUND_Y` (0,02). La base baja hasta y = −0,05 para tapar huecos con las facetas del globo.
@@ -84,8 +85,13 @@ models/
 3. Registrarlo en `PLANT_DEFS` (`index.ts`). Aparece solo en la vista previa y en el barrido de pruebas.
 4. Si hace falta una forma nueva: añadirla a `factories` en `kit.ts` (unitaria, base en y = 0) o con `registerGeometry`.
 
+## Acabado (docs/GRAFICOS.md)
+- **Oclusión ambiental falsa**: `solid`, `solid2` y `gloss` oscurecen el pie de cada pieza según la altura local del vértice en su geometría unitaria (base en y = 0) y aclaran apenas la cima (`theme.models.fakeAO`). Una geometría nueva debe respetar «base en y = 0» para que se vea bien.
+- **Variación por instancia**: ±`colorJitter` de brillo y un leve corrimiento de tono entre piezas repetidas del mismo cubo (determinista por índice).
+- En el globo (`globe/siteVisual.ts`): sombra de contacto bajo la base (detalle 1–2, `contactShadow`), transición al cambiar de etapa (crece con rebote + anillo que se expande) y luces que siguen al sol del globo (`Globe.sunDir`, de noche en penumbra).
+
 ## Cambiar la paleta
-Todo color sale de `theme.models` en `apps/game/src/theme/theme.ts`: terreno (`grass`, `dirt`, `sea`…), obra civil, metales, maquinaria (`crane`, `machinery`), combustibles, efectos (`steam`, `smoke`, luces), color de pin por familia (`pin`), anillo por etapa (`stage`), parámetros de abandonado y luces (`hemiIntensity`, `sunIntensity`, `roughness`). Cambiar una clave cambia todas las plantas que la usan; las piezas aceptan también un hex `'#rrggbb'` puntual.
+Todo color sale de `theme.models` en `apps/game/src/theme/theme.ts`: terreno (`grass`, `dirt`, `sea`…), obra civil, metales, maquinaria (`crane`, `machinery`), combustibles, efectos (`steam`, `smoke`, luces), color de pin por familia (`pin`), anillo por etapa (`stage`), parámetros de abandonado y luces (`hemiIntensity`, `sunIntensity`, `roughness`). Acabado: `fakeAO`, `colorJitter`, `contactShadow`. Cambiar una clave cambia todas las plantas que la usan; las piezas aceptan también un hex `'#rrggbb'` puntual.
 
 ## Vista previa y capturas
 - `npm run dev` → `http://localhost:5173/models.html`: modos *cuadrícula* (las 20 tecnologías), *secuencia* (obra 0/33/66/100 %), *etapas* (las 6 etapas de un tipo) y *globo* (plantas sobre una esfera con LOD por distancia); controles de tecnología, etapa, avance, capacidad, semilla, detalle y animación. `window.__preview` permite manejarla desde scripts.

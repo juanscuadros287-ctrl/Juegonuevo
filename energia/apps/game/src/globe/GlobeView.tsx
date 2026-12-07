@@ -52,6 +52,7 @@ export function GlobeView({ world }: { world: World }) {
       officeScreenPos: () => offices.screenPos(),
       geoScreenPos: (lat: number, lon: number) => g.toScreen(lonLatToVec3(lon, lat, 1)),
       renderStats: () => ({ ...g.stats, tier: g.quality.tier }),
+      stressSites: (n: number, lat?: number, lon?: number) => sites.debugFill(n, lat, lon),
       setTimeOfDay: (t: number | null) => { if (t === null) g.setDayNight(g.quality.dayNight); else g.setTimeOfDay(t); },
     });
     const highlight = new CountryHighlight(g.scene, world.shapes);

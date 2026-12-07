@@ -98,6 +98,8 @@ const fragment = /* glsl */ `
     // variación sutil por faceta (estilo low-poly)
     vec3 fpos = floor(vBump * 46.0);
     landCol *= 1.0 + uJitter * (hash3(fpos) - 0.5) * 2.0;
+    // textura de terreno suave al acercarse (manchas de vegetación/suelo; sin grano)
+    if (uFine > 0.01) landCol *= 1.0 + 0.07 * uFine * ((vnoise(n * 420.0) + 0.5 * vnoise(n * 1300.0)) / 1.5 - 0.5) * 2.0;
     vec3 col = mix(ocean, landCol, land);
     col = mix(col, uFoam, foam * 0.45);
 
@@ -122,7 +124,7 @@ const fragment = /* glsl */ `
     // país bajo el mouse: relleno suave (los contornos son líneas gruesas aparte)
     if (uHoverAmt > 0.001 && lonD >= uHoverBox.x && lonD <= uHoverBox.z && latD >= uHoverBox.y && latD <= uHoverBox.w) {
       float h = texture2D(uHoverTex, vec2((lonD - uHoverBox.x) / (uHoverBox.z - uHoverBox.x), (latD - uHoverBox.y) / (uHoverBox.w - uHoverBox.y))).r;
-      col = mix(col, uHoverColor, h * land * uHoverFill * uHoverAmt);
+      col = mix(col, uHoverColor, h * land * uHoverFill * uHoverAmt * (1.0 - 0.7 * layerOn));
     }
 
     // celda bajo el mouse (solo con la cuadrícula visible)
@@ -413,7 +415,7 @@ export class Globe {
     const u = this.material.uniforms;
     u.uHoverTex.value = t.tex;
     (u.uHoverBox.value as THREE.Vector4).set(...t.box);
-    this.hoverLines = fatLines(countrySegments(shape, 1.0011), { color: theme.globe.hover, width: 1.6, opacity: 0 });
+    this.hoverLines = fatLines(countrySegments(shape, 1.0016), { color: theme.globe.hover, width: 1.6, opacity: 0 });
     this.scene.add(this.hoverLines);
   }
 
